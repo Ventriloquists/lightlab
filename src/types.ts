@@ -15,6 +15,8 @@ export interface Settings {
   ceilingReflectance: number;
   groundReflectance: number;
   obstruction: number;
+  monitorNits: number;
+  tvNits: number;
 }
 
 export interface WeatherSample {
@@ -44,6 +46,7 @@ export interface Sensor {
   direct: number;
   diffuse: number;
   reflected: number;
+  screens: number;
   total: number;
 }
 
@@ -52,11 +55,14 @@ export interface Simulation {
   solar: SolarPosition;
   atlas: Float32Array;
   resolution: number;
+  surfaceCount: number;
   center: Sensor;
   average: number;
   minimum: number;
   maximum: number;
   sunlit: number;
+  sampleCount: number;
+  screenLux: { monitor: number; tv: number };
   comparisons: { orientation: number; lux: number }[];
   elapsed: number;
 }

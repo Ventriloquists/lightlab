@@ -19,6 +19,7 @@ const settings: Settings = {
   date: '2025-06-21', hour: 14, orientation: 180, size: 6, height: 3,
   transmittance: 0.65, wallReflectance: 0.7, floorReflectance: 0.25,
   ceilingReflectance: 0.8, groundReflectance: 0.2, obstruction: 0,
+  monitorNits: 160, tvNits: 200,
 };
 
 const sunIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`;
@@ -77,9 +78,24 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="range-ticks"><span>JAN</span><span>JUN</span><span>DEC</span></div>
       </section>
 
+      <section class="control-section screen-controls">
+        <div class="section-title"><span class="section-number">04</span><h2>Desk & screens</h2><span class="tiny-tag">LIGHT SOURCES</span></div>
+        ${[
+          ['monitorNits', '27-inch desk monitor', 160, 'monitor-lux'],
+          ['tvNits', '65-inch wall TV', 200, 'tv-lux'],
+        ].map(([id, label, value, reading]) => `<div class="material-control">
+          <div class="label-row"><label for="${id}">${label}</label><output id="${id}-value" for="${id}">${value} nits</output></div>
+          <input id="${id}" type="range" min="0" max="1000" step="1" value="${value}" aria-describedby="screen-brightness-note">
+          <div class="range-ticks"><span>OFF</span><span>SDR · 100–300</span><span>HDR · 1,000</span></div>
+          <p class="screen-contribution">At room center <output id="${reading}">—</output></p>
+        </div>`).join('')}
+        <div class="screen-view-buttons"><button id="look-desk">Look at desk ${arrowIcon}</button><button id="look-tv">Look at TV ${arrowIcon}</button></div>
+        <p class="detail-note" id="screen-brightness-note">1 nit = 1 cd/m², not 1 lux. Uniform white screens; readings include their direct and reflected light. 1,000 nits is an HDR peak reference, not a sustained-output guarantee.</p>
+      </section>
+
       <details class="advanced">
-        <summary><span class="section-number">04</span><span>Room & materials</span><span class="plus">+</span></summary>
-        <p class="detail-note">A square, empty high-rise room with one floor-to-ceiling glazed wall and an unobstructed horizon by default.</p>
+        <summary><span class="section-number">05</span><span>Room & materials</span><span class="plus">+</span></summary>
+        <p class="detail-note">A square high-rise room with a desk by the floor-to-ceiling window and a TV on the opposite wall. Unobstructed exterior horizon by default.</p>
         <div class="two-fields">
           <label>Room side · m<input id="size" type="number" min="3" max="12" step="0.5" value="6"></label>
           <label>Room height · m<input id="height" type="number" min="2.4" max="5" step="0.1" value="3"></label>
@@ -99,7 +115,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
 
     <div class="workspace">
       <section class="scene-card" aria-label="Interactive room visualizer">
-        <div class="scene-toolbar"><div class="scene-title"><span class="live-dot"></span> THE ROOM <span class="toolbar-divider">/</span><span id="room-dimensions">6 × 6 × 3 m</span></div><div class="view-tabs" role="group" aria-label="Visualization mode"><button class="selected" id="daylight-view" aria-pressed="true">Daylight</button><button id="lux-view" aria-pressed="false">Lux map</button></div></div>
+        <div class="scene-toolbar"><div class="scene-title"><span class="live-dot"></span> THE ROOM <span class="toolbar-divider">/</span><span id="room-dimensions">6 × 6 × 3 m</span></div><div class="view-tabs" role="group" aria-label="Visualization mode"><button class="selected" id="daylight-view" aria-pressed="true">Light view</button><button id="lux-view" aria-pressed="false">Lux map</button></div></div>
         <div class="viewport-shell">
           <div id="viewport"></div>
           <div class="viewport-top"><span class="scene-badge" id="scene-orientation">SOUTH-FACING · 180°</span><span class="scene-badge" id="scene-time">21 JUN 2025 / 14:00</span></div>
@@ -111,10 +127,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="scene-footer"><div><span class="small-dot"></span><span id="weather-description">Preparing daylight model</span></div><label class="exposure-control" for="exposure">${sunIcon}<span>Exposure</span><input id="exposure" type="range" min="-3" max="3" step="0.25" value="0"><output id="exposure-value">0 EV</output></label></div>
       </section>
 
-      <section class="measurements" aria-label="Estimated daylight readings" aria-busy="true">
+      <section class="measurements" aria-label="Estimated daylight and screen readings" aria-busy="true">
         <div class="readings-heading"><div class="eyebrow">LIGHT, MEASURED</div><span>Horizontal workplane · 0.8 m above floor</span><span class="estimate-tag">MODEL ESTIMATE</span></div>
         <div class="metric-grid">
-          <article class="metric primary"><span class="metric-label">At the room center ${arrowIcon}</span><div class="metric-number"><strong id="center-lux">—</strong><span>lux</span></div><span class="metric-note" id="center-note">Daylight illuminance</span></article>
+          <article class="metric primary"><span class="metric-label">At the room center ${arrowIcon}</span><div class="metric-number"><strong id="center-lux">—</strong><span>lux</span></div><span class="metric-note" id="center-note">Daylight + screen illuminance</span></article>
           <article class="metric"><span class="metric-label">Room average</span><div class="metric-number"><strong id="average-lux">—</strong><span>lux</span></div><span class="metric-note" id="range-note">225 sample points</span></article>
           <article class="metric"><span class="metric-label">Direct sunlight</span><div class="metric-number"><strong id="sunlit-percent">—</strong><span>%</span></div><span class="metric-note">of sampled workplane in sun</span></article>
         </div>
@@ -124,7 +140,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="comparison-intro"><div class="eyebrow">A CHANGE OF PERSPECTIVE</div><h2>Same room.<br>Different direction.</h2><p>Center lux at this exact moment.<br>Everything else stays the same.</p></div>
         <div class="comparison-chart" id="comparison-chart">
           ${['North', 'East', 'South', 'West'].map((name, i) => `<button class="comparison-row" data-compare="${i * 90}" aria-label="Face ${name.toLowerCase()}"><span class="comparison-direction">${name}<small>${i * 90}°</small></span><span class="bar-track"><span class="bar-fill" id="bar-${i * 90}"></span></span><span class="bar-value" id="compare-${i * 90}">—</span></button>`).join('')}
-          <div class="chart-footnote">Click a direction to explore <span>Same fixed exposure</span></div>
+          <div class="chart-footnote">Click a direction to explore <span>Same exposure & screen output</span></div>
         </div>
       </section>
       <footer class="workspace-footer"><span>Real weather. Calculated daylight. A little more perspective.</span><button class="text-button" id="method-button">Model & limitations ${arrowIcon}</button></footer>
@@ -138,12 +154,13 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <ol><li><strong>Real historical weather.</strong> ERA5 reanalysis provides direct-normal and diffuse-horizontal irradiance, dew point, and cloud cover. These are gridded model data, not a lux sensor at this building.</li>
     <li><strong>Sun & sky.</strong> NOAA solar geometry and Perez luminous efficacy convert W/m² into lux. A normalized Perez all-weather sky distributes diffuse luminance. No fixed W-to-lux multiplier.</li>
     <li><strong>Through the glass.</strong> Solid-angle aperture integration, angle-dependent double-pane Fresnel approximation, frame occlusion, and exact directional sunlight intersection.</li>
-    <li><strong>Around the room.</strong> 500 Lambertian patches exchange diffuse light until radiosity converges. A 15 × 15 virtual workplane grid measures daylight at 0.8 m. The camera stays at the geometric room center.</li></ol>
+    <li><strong>Around the room.</strong> Room and furniture patches exchange diffuse light until radiosity converges. A 15 × 15 virtual workplane grid measures combined daylight and screen light at 0.8 m, excluding samples inside furniture. The camera stays at the geometric room center.</li>
+    <li><strong>Emissive displays.</strong> A 27-inch monitor faces into the room from the desk, and a 65-inch TV faces it from the opposite wall. Sliders set uniform white luminance in nits (cd/m²), from off to 1,000 nits. Rectangular Lambertian area-source integration calculates lux using area, distance, receiver angle and furniture occlusion, including diffuse bounces. These are idealized white fields, not HDR video or a certified DisplayHDR model.</li></ol>
     <h3>What is approximate?</h3>
-    <p>Finite aperture and radiosity grids, generic glazing, opaque black skyline masking, Lambertian materials and an infinite ground plane. The exterior assumes a high-rise above local clutter; absolute floor height is not modeled. No furniture, neighboring geometry, curtains, specular reflections, artificial lighting, twilight, or glare certification. Interior lux is not EN 17037 or Radiance-validated.</p>
+    <p>Finite aperture, screen and radiosity grids, generic glazing, opaque black skyline masking, Lambertian materials and an infinite ground plane. The desk, legs, stand and display housings cast shadows and reflect diffuse light; their materials are fixed approximations. The exterior assumes a high-rise above local clutter; absolute floor height is not modeled. No other furniture, neighboring geometry, curtains, glossy screen reflections, other artificial lights, twilight, or glare certification. Interior lux is not EN 17037 or Radiance-validated.</p>
     <p>Open-Meteo’s instantaneous radiation estimates are derived from hourly averages, then linearly interpolated between hours. Time uses your chosen IANA zone with daylight saving; repeated autumn hours use the first occurrence. Dates and location changes require internet; the default Rotterdam day is bundled real data.</p>
     <h3>Reading the image</h3>
-    <p>Exposure and illustrative surface colors affect the image only, never calculated lux. The lux map shows <strong>surface</strong> illuminance on walls, floor, and ceiling; the numbers below use the horizontal <strong>workplane</strong>. Values above 50,000 lux saturate the map. All readings are daylight-only; the night scene is intentionally dark.</p>
+    <p>Exposure and illustrative surface colors affect the image only, never calculated lux. The lux map shows <strong>incident surface illuminance</strong> on the room and furniture, not a screen’s emitted nits; the numbers below use the horizontal <strong>workplane</strong>. Values above 50,000 lux saturate the map. Readings include daylight and both screens. At night, only the screens illuminate the room; set both to zero to switch them off. Real HDR1000 displays may reach 1,000 nits only on small highlights, not a sustained full-white field. Your browser display is tone-mapped, not calibrated to emit the selected nits.</p>
     <p class="dialog-sources">Sources: <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo / ERA5</a> · <a href="https://gml.noaa.gov/grad/solcalc/calcdetails.html" target="_blank" rel="noreferrer">NOAA solar equations</a> · <a href="https://doi.org/10.1016/0038-092X(90)90055-H" target="_blank" rel="noreferrer">Perez 1990</a> · <a href="https://doi.org/10.1016/0038-092X(93)90017-I" target="_blank" rel="noreferrer">Perez 1993</a></p>
     <p class="detail-note">Weather: Open-Meteo, CC BY 4.0, using Copernicus Climate Change Service ERA5 information. Cloud percentage is reported, not applied as a second dimming factor.</p>
   </dialog>
@@ -212,9 +229,9 @@ function markBusy(message: string) {
   element('retry').hidden = true;
   text('status-message', message);
   document.querySelector('.measurements')!.setAttribute('aria-busy', 'true');
-  for (const id of ['center-lux', 'average-lux', 'sunlit-percent', 'sun-altitude']) text(id, '—');
-  text('center-note', 'Calculating daylight');
-  text('range-note', '225 sample points');
+  for (const id of ['center-lux', 'average-lux', 'sunlit-percent', 'sun-altitude', 'monitor-lux', 'tv-lux']) text(id, '—');
+  text('center-note', 'Calculating daylight & screens');
+  text('range-note', '15 × 15 workplane grid');
   text('sun-azimuth', 'Solar position');
   text('weather-description', message);
   for (const direction of [0, 90, 180, 270]) {
@@ -246,8 +263,11 @@ function present(result: Simulation, snapshot: Settings, sample: WeatherSample) 
   text('center-lux', formatLux(result.center.total));
   text('average-lux', formatLux(result.average));
   text('sunlit-percent', String(Math.round(result.sunlit * 100)));
-  text('center-note', `${formatLux(result.center.direct)} direct + ${formatLux(result.center.diffuse + result.center.reflected)} diffuse & reflected`);
-  text('range-note', `${formatLux(result.minimum)}–${formatLux(result.maximum)} lux across the room`);
+  text('center-note', `${formatLux(result.center.total - result.center.screens)} daylight + ${formatLux(result.center.screens)} screens`);
+  element('center-note').title = `${formatLux(result.center.direct)} direct sun; ${formatLux(result.center.diffuse)} sky; ${formatLux(result.center.reflected)} reflected daylight; ${formatLux(result.center.screens)} screens including reflections`;
+  text('monitor-lux', `+${formatLux(result.screenLux.monitor)} lux`);
+  text('tv-lux', `+${formatLux(result.screenLux.tv)} lux`);
+  text('range-note', `${formatLux(result.minimum)}–${formatLux(result.maximum)} lux · ${result.sampleCount} points`);
   text('sun-altitude', result.solar.altitude > 0 ? `${result.solar.altitude.toFixed(1)}° sun altitude` : 'Sun below horizon');
   text('sun-azimuth', `${Math.round(result.solar.azimuth)}° azimuth · ${compassName(result.solar.azimuth)}`);
   text('weather-description', `${Math.round(sample.cloud)}% cloud · ${Math.round(sample.dni)} W/m² direct normal · ${Math.round(sample.dhi)} W/m² diffuse`);
@@ -307,7 +327,7 @@ function scheduleSimulation() {
   clearTimeout(calculationTimer);
   pending = undefined;
   updateLabels();
-  markBusy(weather ? 'Calculating daylight…' : 'Loading real weather…');
+  markBusy(weather ? 'Calculating daylight & screens…' : 'Loading real weather…');
   for (const field of ['date', 'size', 'height']) {
     if (!input(field).value || !input(field).checkValidity()) {
       showError(`Correct the invalid ${field} before calculating daylight.`);
@@ -436,6 +456,13 @@ for (const key of ['transmittance', 'wallReflectance', 'floorReflectance', 'ceil
     scheduleSimulation();
   });
 }
+for (const key of ['monitorNits', 'tvNits'] as const) {
+  input(key).addEventListener('input', () => {
+    settings[key] = Number(input(key).value);
+    text(`${key}-value`, settings[key] === 0 ? 'Off · 0 nits' : `${settings[key].toLocaleString('en-GB')} ${settings[key] === 1 ? 'nit' : 'nits'}`);
+    scheduleSimulation();
+  });
+}
 input('exposure').addEventListener('input', () => {
   const exposure = Number(input('exposure').value);
   renderer?.setExposure(exposure);
@@ -454,6 +481,8 @@ for (const id of ['daylight-view', 'lux-view']) {
   });
 }
 element('reset-view').addEventListener('click', () => renderer?.resetView());
+element('look-desk').addEventListener('click', () => renderer?.resetView());
+element('look-tv').addEventListener('click', () => renderer?.lookAtTv());
 element('retry').addEventListener('click', () => weather ? scheduleSimulation() : refreshWeather());
 const dialog = element<HTMLDialogElement>('method-dialog');
 for (const id of ['about-button', 'method-button']) element(id).addEventListener('click', () => dialog.showModal());

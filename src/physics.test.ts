@@ -3,6 +3,7 @@ import { buildGeometry, diffuseIlluminance, directIlluminance, isGlazing, measur
 import { createSky, glassTransmission, skyLuminance } from './sky';
 import { dateFromDay, dayOfYear, localTimestamp, solarPosition, sunDirection } from './solar';
 import { interpolateWeather, parseWeather } from './weather';
+import { BOX_COUNT, displayIlluminance, furnitureLayout, insideFurniture, segmentBlocked } from './furniture';
 import sampleData from '../public/data/rotterdam-2025-06-21.json';
 import type { Settings, Sky, Vec3 } from './types';
 
@@ -11,6 +12,7 @@ const settings: Settings = {
   date: '2025-06-21', hour: 14, orientation: 180, size: 6, height: 3,
   transmittance: 0.65, wallReflectance: 0.7, floorReflectance: 0.25,
   ceilingReflectance: 0.8, groundReflectance: 0.2, obstruction: 0,
+  monitorNits: 0, tvNits: 0,
 };
 const weather = { dni: 800, dhi: 100, ghi: 793, dewPoint: 10, cloud: 5 };
 const uniformSky: Sky = {
@@ -96,7 +98,7 @@ describe('photometry and sky', () => {
 });
 
 describe('room transport and energy', () => {
-  const geometry = buildGeometry(6, 3);
+  const geometry = buildGeometry(6, 3, 10, false);
 
   it('conserves diffuse energy and area reciprocity in the form factors', () => {
     const count = geometry.patches.length;
@@ -167,7 +169,8 @@ describe('room transport and energy', () => {
     expect(result.comparisons.find(item => item.orientation === 180)!.lux)
       .toBeGreaterThan(result.comparisons.find(item => item.orientation === 0)!.lux);
     expect(result.center.total).toBeCloseTo(result.center.direct + result.center.diffuse + result.center.reflected);
-    expect(result.atlas.length).toBe(10 * 10 * 5 * 4);
+    expect(result.surfaceCount).toBe(5 + BOX_COUNT * 6);
+    expect(result.atlas.length).toBe(10 * 10 * result.surfaceCount * 4);
     expect(result.minimum).toBeLessThanOrEqual(result.average);
     expect(result.maximum).toBeGreaterThanOrEqual(result.average);
     expect(result.sunlit).toBeGreaterThanOrEqual(0);
@@ -175,6 +178,111 @@ describe('room transport and energy', () => {
     const night = simulate(settings, sample, localTimestamp(settings.date, 0, settings.timezone));
     expect(night.center.total).toBe(0);
     expect(night.average).toBe(0);
+  });
+});
+
+describe('desk, displays and area-light photometry', () => {
+  const layout = furnitureLayout(6);
+
+  it('keeps furniture inside every permitted room and the camera outside it', () => {
+    for (const size of [3, 6, 12]) {
+      const { boxes, displays } = furnitureLayout(size);
+      expect(boxes).toHaveLength(BOX_COUNT);
+      for (const box of boxes) {
+        expect(box.min[0]).toBeGreaterThan(-size / 2);
+        expect(box.max[0]).toBeLessThan(size / 2);
+        expect(box.min[2]).toBeGreaterThan(-size / 2);
+        expect(box.max[2]).toBeLessThan(size / 2);
+        expect(box.max[1]).toBeLessThan(2.4);
+      }
+      for (const height of [2.4, 3, 5]) expect(insideFurniture([0, height / 2, 0], boxes)).toBe(false);
+      expect(displays[0].normal).toEqual([0, 0, 1]);
+      expect(displays[1].normal).toEqual([0, 0, -1]);
+      expect(Math.hypot(displays[0].width, displays[0].height) / 0.0254).toBeCloseTo(27.1, 0);
+      expect(Math.hypot(displays[1].width, displays[1].height) / 0.0254).toBeCloseTo(65.0, 0);
+    }
+  });
+
+  it('matches the analytic irradiance of a centered rectangular area source within 0.2%', () => {
+    for (const display of layout.displays) {
+      const distance = 2;
+      const point: Vec3 = [display.center[0], display.center[1], display.center[2] + display.normal[2] * distance];
+      const normal: Vec3 = [0, 0, -display.normal[2]];
+      const a = display.width / 2;
+      const b = display.height / 2;
+      const x = Math.sqrt(a * a + distance * distance);
+      const y = Math.sqrt(b * b + distance * distance);
+      const expected = 2000 * (a / x * Math.atan(b / x) + b / y * Math.atan(a / y));
+      const actual = displayIlluminance(point, normal, display, [], 1000);
+      expect(Math.abs(actual / expected - 1)).toBeLessThan(0.002);
+      expect(displayIlluminance(point, normal, display, [], 100)).toBeCloseTo(actual / 10, 8);
+      expect(displayIlluminance(point, [0, 0, display.normal[2]], display, [], 1000)).toBe(0);
+      expect(displayIlluminance(point, normal, display, [], 0)).toBe(0);
+    }
+  });
+
+  it('blocks daylight and display light behind furniture, without self-shadowing endpoints', () => {
+    const deskPoint: Vec3 = [0.4, 0.75, -2.25];
+    expect(segmentBlocked(deskPoint, [0.4, 2, -2.25], layout.boxes)).toBe(false);
+    expect(segmentBlocked([0.4, 0.5, -2.25], [0.4, 2, -2.25], layout.boxes)).toBe(true);
+    expect(displayIlluminance([0, 0.4, -2.1], [0, 1, 0], layout.displays[0], layout.boxes, 1000)).toBe(0);
+    expect(displayIlluminance([0, 1.13, -2.8], [0, 0, 1], layout.displays[0], layout.boxes, 1000)).toBe(0);
+    const sky = { ...uniformSky, sun: sunDirection({ altitude: 60, azimuth: 180 }, 180), altitude: 60, directNormal: 50000 };
+    expect(directIlluminance([0.4, 0.4, -2.25], [0, 1, 0], sky, settings)).toBeGreaterThan(0);
+    expect(directIlluminance([0.4, 0.4, -2.25], [0, 1, 0], sky, settings, layout.boxes)).toBe(0);
+    const geometry = buildGeometry(6, 3, 5);
+    const shaded = diffuseIlluminance([0.4, 0.4, -2.25], [0, 1, 0], uniformSky, settings, geometry);
+    const unobstructed = diffuseIlluminance([0.4, 0.4, -2.25], [0, 1, 0], uniformSky, settings, { ...geometry, boxes: [] });
+    expect(shaded).toBeLessThan(unobstructed);
+  });
+
+  it('preserves energy bounds and reciprocity with occluding furniture surfaces', () => {
+    const geometry = buildGeometry(3, 2.4, 5);
+    const count = geometry.patches.length;
+    for (let i = 0; i < count; i++) {
+      let sum = 0;
+      for (let j = 0; j < count; j++) {
+        const forward = geometry.factors[i * count + j];
+        sum += forward;
+        const reverse = geometry.factors[j * count + i];
+        expect(Math.abs(forward * geometry.patches[i].area - reverse * geometry.patches[j].area)).toBeLessThan(1e-7);
+      }
+      expect(sum).toBeLessThanOrEqual(1.000001);
+    }
+  });
+
+  it('adds independent, linear screen light at night, including reflected contributions', () => {
+    const timestamp = localTimestamp(settings.date, 0, settings.timezone);
+    const monitor = simulate({ ...settings, monitorNits: 100 }, weather, timestamp);
+    const brighter = simulate({ ...settings, monitorNits: 1000 }, weather, timestamp);
+    const tv = simulate({ ...settings, tvNits: 1000 }, weather, timestamp);
+    const both = simulate({ ...settings, monitorNits: 1000, tvNits: 1000 }, weather, timestamp);
+    expect(monitor.center.total).toBeGreaterThan(0);
+    expect(monitor.screenLux.tv).toBe(0);
+    expect(tv.screenLux.monitor).toBe(0);
+    expect(brighter.center.total).toBeCloseTo(monitor.center.total * 10, 7);
+    expect(both.center.total).toBeCloseTo(brighter.center.total + tv.center.total, 7);
+    expect(both.center.screens).toBe(both.center.total);
+    expect(both.center.direct + both.center.diffuse + both.center.reflected).toBe(0);
+    expect(both.sunlit).toBe(0);
+    expect(both.comparisons.every(item => Math.abs(item.lux - both.center.total) < 1e-6)).toBe(true);
+    expect(tv.screenLux.tv).toBeGreaterThan(displayIlluminance([0, 0.8, 0], [0, 1, 0], layout.displays[1], layout.boxes, 1000));
+    expect(both.atlas.every(Number.isFinite)).toBe(true);
+    expect(both.average).toBeGreaterThan(0);
+    expect(both.sampleCount).toBeGreaterThan(200);
+  });
+
+  it('does not attenuate indoor screen light with glazing or change daylight when nits change', () => {
+    const stamp = localTimestamp(settings.date, 14, settings.timezone);
+    const off = simulate(settings, weather, stamp);
+    const on = simulate({ ...settings, monitorNits: 1000, tvNits: 1000 }, weather, stamp);
+    const opaque = simulate({ ...settings, monitorNits: 1000, tvNits: 1000, transmittance: 0 }, weather, stamp);
+    expect(on.center.direct).toBe(off.center.direct);
+    expect(on.center.diffuse).toBe(off.center.diffuse);
+    expect(on.center.reflected).toBe(off.center.reflected);
+    expect(on.center.total - off.center.total).toBeCloseTo(on.center.screens, 6);
+    expect(opaque.center.total).toBeCloseTo(on.center.screens, 6);
+    expect(() => simulate({ ...settings, tvNits: -1 }, weather, stamp)).toThrow('between 0 and 1,000');
   });
 });
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FRAME, MULLION } from './physics';
+import { BOX_COUNT, furnitureLayout, MONITOR_BOX, TV_BOX } from './furniture';
 import type { Settings, Simulation } from './types';
 
 const vertexShader = `
@@ -28,11 +29,42 @@ uniform float uObstruction;
 uniform float uExposure;
 uniform float uHeat;
 uniform float uResolution;
+uniform float uSurfaceCount;
 uniform vec3 uReflectance;
 uniform sampler2D uAtlas;
+uniform vec3 uBoxMin[${BOX_COUNT}];
+uniform vec3 uBoxMax[${BOX_COUNT}];
+uniform float uBoxReflectance[${BOX_COUNT}];
+uniform vec4 uDisplays[2];
+uniform vec2 uDisplaySize[2];
+uniform vec2 uNits;
 const float PI = 3.14159265359;
 const float FRAME = ${FRAME.toFixed(5)};
 const float MULLION = ${MULLION.toFixed(5)};
+
+vec3 safeDirection(vec3 direction) {
+  return vec3(
+    abs(direction.x) < 0.000001 ? (direction.x < 0.0 ? -0.000001 : 0.000001) : direction.x,
+    abs(direction.y) < 0.000001 ? (direction.y < 0.0 ? -0.000001 : 0.000001) : direction.y,
+    abs(direction.z) < 0.000001 ? (direction.z < 0.0 ? -0.000001 : 0.000001) : direction.z
+  );
+}
+
+vec2 boxIntersection(vec3 origin, vec3 ray, vec3 boxMin, vec3 boxMax) {
+  vec3 a = (boxMin - origin) / safeDirection(ray);
+  vec3 b = (boxMax - origin) / safeDirection(ray);
+  vec3 near = min(a, b);
+  vec3 far = max(a, b);
+  return vec2(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
+}
+
+bool blocked(vec3 start, vec3 end) {
+  for (int i = 0; i < ${BOX_COUNT}; i++) {
+    vec2 hit = boxIntersection(start, end - start, uBoxMin[i], uBoxMax[i]);
+    if (min(hit.y, 0.99999) > max(hit.x, 0.00001)) return true;
+  }
+  return false;
+}
 
 float glazing(float cosine) {
   float r = 0.04 + 0.96 * pow(1.0 - clamp(cosine, 0.0, 1.0), 5.0);
@@ -51,7 +83,7 @@ float directLux(vec3 point, vec3 normal) {
   if (uSun.z >= -0.00001 || uSun.y <= 0.0 || uSun.y < uObstruction) return 0.0;
   float t = (-uSize * 0.5 - point.z) / uSun.z;
   vec3 hit = point + uSun * t;
-  if (t <= 0.0) return 0.0;
+  if (t <= 0.0 || blocked(point + normal * 0.0001, hit)) return 0.0;
   return uDni * max(0.0, dot(normal, uSun)) * glazing(-uSun.z) * glassCoverage(hit.xy);
 }
 
@@ -75,19 +107,84 @@ vec3 heatColor(float lux) {
   return t < 0.4 ? mix(a, b, t / 0.4) : t < 0.78 ? mix(b, c, (t - 0.4) / 0.38) : mix(c, d, (t - 0.78) / 0.22);
 }
 
+vec3 toneMap(vec3 luminance) {
+  vec3 exposed = max(vec3(0.0), luminance) * exp2(uExposure) / 1000.0;
+  return pow(exposed / (1.0 + exposed), vec3(1.0 / 2.2));
+}
+
+vec3 surfaceColor(vec3 point, vec3 normal, vec2 uv, float face, float reflectance, bool wood, float emission) {
+  vec2 boundedUv = clamp(uv, 0.5 / uResolution, 1.0 - 0.5 / uResolution);
+  vec3 baked = texture2D(uAtlas, vec2((face + boundedUv.x) / uSurfaceCount, boundedUv.y)).rgb;
+  float sunlight = directLux(point, normal);
+  float lux = baked.x + baked.y + baked.z + sunlight;
+  if (uHeat > 0.5) return heatColor(lux);
+  float warmth = clamp(1.0 - uSun.y, 0.0, 1.0);
+  vec3 sunColor = mix(vec3(1.06, 1.0, 0.88), vec3(1.30, 0.96, 0.63), warmth);
+  vec3 light = baked.x * vec3(0.92, 0.99, 1.12) + baked.y * vec3(1.02, 1.0, 0.94) + vec3(baked.z) + sunlight * sunColor;
+  vec3 tint = vec3(1.02, 1.0, 0.96);
+  if (wood) {
+    float grain = 0.98 + 0.02 * sin(point.z * 49.0 + sin(point.x * 32.0) * 3.0);
+    tint = vec3(1.15, 0.99, 0.72) * grain;
+    if (face < 0.5) {
+      float plank = fract((point.x + uSize * 0.5) / 0.24);
+      tint *= mix(0.83, 1.0, smoothstep(0.0, 0.012, min(plank, 1.0 - plank)));
+    }
+  }
+  return toneMap(tint * light * reflectance / PI + vec3(emission));
+}
+
 void main() {
   vec4 view = uProjectionInverse * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 ray = normalize((uCamera * vec4(view.xyz / view.w, 0.0)).xyz);
-  vec3 safeRay = vec3(
-    abs(ray.x) < 0.000001 ? (ray.x < 0.0 ? -0.000001 : 0.000001) : ray.x,
-    abs(ray.y) < 0.000001 ? (ray.y < 0.0 ? -0.000001 : 0.000001) : ray.y,
-    abs(ray.z) < 0.000001 ? (ray.z < 0.0 ? -0.000001 : 0.000001) : ray.z
-  );
+  vec3 safeRay = safeDirection(ray);
   vec3 bounds = vec3(safeRay.x > 0.0 ? uSize * 0.5 : -uSize * 0.5,
     safeRay.y > 0.0 ? uHeight : 0.0, safeRay.z > 0.0 ? uSize * 0.5 : -uSize * 0.5);
   vec3 distances = (bounds - uOrigin) / safeRay;
   float t = min(distances.x, min(distances.y, distances.z));
+  int furniture = -1;
+  for (int i = 0; i < ${BOX_COUNT}; i++) {
+    vec2 hit = boxIntersection(uOrigin, ray, uBoxMin[i], uBoxMax[i]);
+    if (hit.x > 0.0 && hit.x < hit.y && hit.x < t) {
+      t = hit.x;
+      furniture = i;
+    }
+  }
   vec3 point = uOrigin + ray * t;
+  if (furniture >= 0) {
+    vec3 boxMin = uBoxMin[furniture];
+    vec3 boxMax = uBoxMax[furniture];
+    vec3 near = min((boxMin - uOrigin) / safeRay, (boxMax - uOrigin) / safeRay);
+    vec3 local = clamp((point - boxMin) / (boxMax - boxMin), 0.0, 1.0);
+    vec3 normal;
+    vec2 uv;
+    float side;
+    if (near.y >= near.x && near.y >= near.z) {
+      normal = vec3(0.0, ray.y > 0.0 ? -1.0 : 1.0, 0.0);
+      side = ray.y > 0.0 ? 0.0 : 1.0;
+      uv = local.xz;
+    } else if (near.x >= near.z) {
+      normal = vec3(ray.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0);
+      side = ray.x > 0.0 ? 2.0 : 3.0;
+      uv = local.zy;
+    } else {
+      normal = vec3(0.0, 0.0, ray.z > 0.0 ? -1.0 : 1.0);
+      side = ray.z > 0.0 ? 4.0 : 5.0;
+      uv = local.xy;
+    }
+    float emission = 0.0;
+    for (int i = 0; i < 2; i++) {
+      bool front = i == 0 ? furniture == ${MONITOR_BOX} && side == 5.0 : furniture == ${TV_BOX} && side == 4.0;
+      if (front) {
+        vec2 edge = uDisplaySize[i] * 0.5 - abs(point.xy - uDisplays[i].xy);
+        float distance = min(edge.x, edge.y);
+        float width = max(fwidth(distance), 0.00001);
+        emission = (i == 0 ? uNits.x : uNits.y) * smoothstep(-width * 0.5, width * 0.5, distance);
+      }
+    }
+    gl_FragColor = vec4(surfaceColor(point, normal, uv, 5.0 + float(furniture) * 6.0 + side,
+      uBoxReflectance[furniture], furniture == 0, emission), 1.0);
+    return;
+  }
   vec3 color;
   float luminance;
   if (distances.z <= distances.x && distances.z <= distances.y && ray.z < 0.0) {
@@ -95,8 +192,8 @@ void main() {
     float exterior = skyLuminance(ray) * glazing(-ray.z);
     float blue = clamp(uDni / 70000.0, 0.0, 1.0);
     vec3 skyColor = ray.y > 0.0 ? mix(vec3(1.0), vec3(0.68, 0.84, 1.12), blue) : vec3(0.76, 0.81, 0.76);
-    vec2 light = texture2D(uAtlas, vec2(0.9, 0.5)).rg;
-    float frameLight = (light.x + light.y) * 0.25 / PI;
+    vec3 light = texture2D(uAtlas, vec2(1.5 / uSurfaceCount, 0.5)).rgb;
+    float frameLight = (light.x + light.y + light.z) * 0.25 / PI;
     luminance = mix(frameLight, exterior, coverage);
     color = mix(vec3(0.80, 0.82, 0.79) * frameLight, skyColor * exterior, coverage) / max(luminance, 0.001);
   } else {
@@ -120,30 +217,10 @@ void main() {
       uv = vec2(point.x / uSize + 0.5, point.y / uHeight);
       reflectance = uReflectance.z;
     }
-    vec2 boundedUv = clamp(uv, 0.5 / uResolution, 1.0 - 0.5 / uResolution);
-    vec2 baked = texture2D(uAtlas, vec2((face + boundedUv.x) / 5.0, boundedUv.y)).rg;
-    float sunlight = directLux(point, normal);
-    float lux = baked.x + baked.y + sunlight;
-    if (uHeat > 0.5) {
-      gl_FragColor = vec4(heatColor(lux), 1.0);
-      return;
-    }
-    float warmth = clamp(1.0 - uSun.y, 0.0, 1.0);
-    vec3 sunColor = mix(vec3(1.06, 1.0, 0.88), vec3(1.30, 0.96, 0.63), warmth);
-    color = (baked.x * vec3(0.92, 0.99, 1.12) + baked.y * vec3(1.02, 1.0, 0.94) + sunlight * sunColor) / max(lux, 0.001);
-    luminance = lux * reflectance / PI;
-    if (face < 0.5) {
-      float plank = fract((point.x + uSize * 0.5) / 0.24);
-      float seam = smoothstep(0.0, 0.012, min(plank, 1.0 - plank));
-      float grain = 0.98 + 0.02 * sin(point.z * 49.0 + sin(point.x * 32.0) * 3.0);
-      color *= vec3(1.15, 0.99, 0.72) * mix(0.83, 1.0, seam) * grain;
-    } else {
-      color *= vec3(1.02, 1.0, 0.96);
-    }
+    gl_FragColor = vec4(surfaceColor(point, normal, uv, face, reflectance, face < 0.5, 0.0), 1.0);
+    return;
   }
-  vec3 exposed = max(vec3(0.0), color * luminance) * exp2(uExposure) / 1000.0;
-  vec3 mapped = exposed / (1.0 + exposed);
-  gl_FragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 1.0);
+  gl_FragColor = vec4(toneMap(color * luminance), 1.0);
 }`;
 
 export class RoomRenderer {
@@ -182,6 +259,13 @@ export class RoomRenderer {
         uObstruction: { value: 0 }, uExposure: { value: 0 }, uHeat: { value: 0 },
         uResolution: { value: 1 }, uReflectance: { value: new THREE.Vector3(0.25, 0.8, 0.7) },
         uAtlas: { value: this.texture },
+        uSurfaceCount: { value: 5 + BOX_COUNT * 6 },
+        uBoxMin: { value: Array.from({ length: BOX_COUNT }, () => new THREE.Vector3()) },
+        uBoxMax: { value: Array.from({ length: BOX_COUNT }, () => new THREE.Vector3()) },
+        uBoxReflectance: { value: new Float32Array(BOX_COUNT) },
+        uDisplays: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+        uDisplaySize: { value: [new THREE.Vector2(), new THREE.Vector2()] },
+        uNits: { value: new THREE.Vector2() },
       },
     });
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
@@ -234,13 +318,25 @@ export class RoomRenderer {
     this.height = settings.height;
     this.texture.dispose();
     const half = Uint16Array.from(result.atlas, value => THREE.DataUtils.toHalfFloat(Math.min(value, 65504)));
-    this.texture = new THREE.DataTexture(half, result.resolution * 5, result.resolution, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.texture = new THREE.DataTexture(half, result.resolution * result.surfaceCount, result.resolution, THREE.RGBAFormat, THREE.HalfFloatType);
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
     this.texture.needsUpdate = true;
     const u = this.material.uniforms;
     u.uAtlas.value = this.texture;
     u.uResolution.value = result.resolution;
+    u.uSurfaceCount.value = result.surfaceCount;
+    const layout = furnitureLayout(settings.size);
+    layout.boxes.forEach((box, i) => {
+      u.uBoxMin.value[i].fromArray(box.min);
+      u.uBoxMax.value[i].fromArray(box.max);
+      u.uBoxReflectance.value[i] = box.reflectance;
+    });
+    layout.displays.forEach((display, i) => {
+      u.uDisplays.value[i].set(...display.center, display.normal[2]);
+      u.uDisplaySize.value[i].set(display.width, display.height);
+    });
+    u.uNits.value.set(settings.monitorNits, settings.tvNits);
     u.uSun.value.fromArray(result.sky.sun);
     u.uPerez.value.fromArray(result.sky.coefficients);
     u.uPerezE.value = result.sky.coefficients[4];
@@ -258,6 +354,7 @@ export class RoomRenderer {
   setExposure(value: number) { this.material.uniforms.uExposure.value = value; this.draw(); }
   setHeatmap(enabled: boolean) { this.material.uniforms.uHeat.value = enabled ? 1 : 0; this.draw(); }
   resetView() { this.yaw = 0; this.pitch = -0.25; this.draw(); }
+  lookAtTv() { this.yaw = Math.PI; this.pitch = -0.04; this.draw(); }
 
   private draw() {
     if (this.frame) return;
