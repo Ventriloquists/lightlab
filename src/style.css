@@ -110,6 +110,25 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .view-tabs{display:flex;background:#f0f1e9;padding:3px;border:1px solid #e3e7d9;border-radius:5px;flex-shrink:0}
 .view-tabs button{font-size:10px;background:transparent;border:0;padding:6px 12px;color:#8b9580;border-radius:3px}
 .view-tabs button.selected{background:#fff;color:#4e6544;box-shadow:0 1px 3px #53632a10}
+.adaptation-controls{display:flex;align-items:center;gap:12px;padding:10px 17px;border-top:1px solid #e3e7d9;background:#f3f5ec;flex-wrap:wrap}
+.adaptation-toggle{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:10px;color:#516649;flex:1;white-space:nowrap}
+.adaptation-toggle input{accent-color:#5b7850;cursor:pointer}
+.adaptation-toggle span{font-size:6px;letter-spacing:.8px;color:#8b967f}
+.adaptation-controls select{width:auto;max-width:150px;height:30px;padding:5px 8px;font-size:10px}
+.adaptation-controls button{border:1px solid #d5deca;border-radius:4px;padding:7px 10px;background:#fbfcf6;font-size:9px}
+.adaptation-controls :disabled{opacity:.5;cursor:default}
+.adaptation-readout{border-top:1px solid #dfe4d5;padding:15px 17px;background:#f1f5e9}
+.adaptation-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.adaptation-metrics span{display:block;font-size:8px;color:#869577}
+.adaptation-metrics output{display:block;font-size:15px;font-variant-numeric:tabular-nums;margin-top:6px;color:#4e6544}
+#adaptation-status{font-size:10px;color:#6b805c;margin:12px 0 0}
+.adaptation-readout .detail-note{margin-bottom:0;font-size:9px}
+.adaptation-explainer{padding:10px 17px;border-top:1px solid #e3e7d9}
+.adaptation-explainer summary{font-size:9px;color:#7a8a6e;cursor:pointer}
+.adaptation-explainer p{font-size:10px;line-height:1.75;color:#7b8871}
+.drag-hint #camera-location{font-size:inherit;line-height:inherit}
+.exposure-control input:disabled{opacity:.4;cursor:default}
+@media(max-width:500px){.adaptation-controls{gap:8px;padding:10px 12px}.adaptation-toggle{flex-basis:100%}.adaptation-controls select{flex:1;max-width:none}.adaptation-readout{padding:12px}.adaptation-metrics{gap:8px}.adaptation-metrics span{font-size:7px;line-height:1.5}.adaptation-metrics output{font-size:12px}.adaptation-explainer{padding:10px 12px}}
 .viewport-shell{position:relative;height:clamp(340px,38vw,550px);overflow:hidden;background:#1a211b}
 #viewport{height:100%;width:100%;transition:opacity .15s}
 #viewport.pending{opacity:.35}

@@ -1,5 +1,7 @@
 import './style.css';
 import { RoomRenderer } from './renderer';
+import { eyeView } from './adaptation';
+import type { AdaptationReading } from './adaptation';
 import { dateFromDay, dayOfYear, localTimestamp } from './solar';
 import { interpolateWeather, loadWeather } from './weather';
 import type { WeatherData } from './weather';
@@ -116,15 +118,31 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <div class="workspace">
       <section class="scene-card" aria-label="Interactive room visualizer">
         <div class="scene-toolbar"><div class="scene-title"><span class="live-dot"></span> THE ROOM <span class="toolbar-divider">/</span><span id="room-dimensions">6 × 6 × 3 m</span></div><div class="view-tabs" role="group" aria-label="Visualization mode"><button class="selected" id="daylight-view" aria-pressed="true">Light view</button><button id="lux-view" aria-pressed="false">Lux map</button></div></div>
+        <div class="adaptation-controls">
+          <label class="adaptation-toggle"><input id="eye-adaptation" type="checkbox" disabled> Eye adaptation <span>APPROXIMATION</span></label>
+          <label class="sr-only" for="eye-position">Seated viewing position</label>
+          <select id="eye-position" disabled><option value="desk">Desk · 0.65 m</option><option value="tv">TV · 2.50 m</option></select>
+          <button id="settle-adaptation" disabled>Settle now</button>
+        </div>
         <div class="viewport-shell">
           <div id="viewport"></div>
           <div class="viewport-top"><span class="scene-badge" id="scene-orientation">SOUTH-FACING · 180°</span><span class="scene-badge" id="scene-time">21 JUN 2025 / 14:00</span></div>
           <div class="viewport-status" id="viewport-status" role="status"><span class="spinner"></span><span id="status-message">Loading real weather…</span><button id="retry" hidden>Try again</button></div>
           <div class="sun-readout"><span class="sun-symbol">${sunIcon}</span><div><span id="sun-altitude">—</span><small id="sun-azimuth">Solar position</small></div></div>
-          <div class="viewport-bottom"><span class="drag-hint"><span>↔</span> Drag to look around <i>·</i> Camera fixed at center</span><button class="reset-button" id="reset-view" title="Face the window again" aria-label="Reset camera view">↺</button></div>
+          <div class="viewport-bottom"><span class="drag-hint"><span>↔</span> Drag to look around <i>·</i> <span id="camera-location">Camera fixed at center</span></span><button class="reset-button" id="reset-view" title="Face the window again" aria-label="Reset camera view">↺</button></div>
           <div class="heat-legend" id="heat-legend" hidden><span>Surface illuminance · lux (log)</span><div></div><p><span>0</span><span>100</span><span>50,000+</span></p></div>
         </div>
-        <div class="scene-footer"><div><span class="small-dot"></span><span id="weather-description">Preparing daylight model</span></div><label class="exposure-control" for="exposure">${sunIcon}<span>Exposure</span><input id="exposure" type="range" min="-3" max="3" step="0.25" value="0"><output id="exposure-value">0 EV</output></label></div>
+        <div class="scene-footer"><div><span class="small-dot"></span><span id="weather-description">Preparing daylight model</span></div><label class="exposure-control" for="exposure">${sunIcon}<span id="exposure-label">Exposure</span><input id="exposure" type="range" min="-3" max="3" step="0.25" value="0"><output id="exposure-value">0 EV</output></label></div>
+        <div class="adaptation-readout" id="adaptation-readout" hidden>
+          <div class="adaptation-metrics"><div><span>Visible scene · target</span><output id="adaptation-target" aria-live="off">—</output></div><div><span>Current adapted level</span><output id="adaptation-current" aria-live="off">—</output></div><div><span>Automatic exposure</span><output id="adaptation-exposure" aria-live="off">—</output></div></div>
+          <p id="adaptation-status" role="status">Waiting for the scene</p>
+          <p class="detail-note" id="eye-position-note">Seated eye height 1.20 m. Room lux readings below remain on the 0.8 m workplane, not at the eyes.</p>
+        </div>
+        <details class="adaptation-explainer"><summary>Why eye adaptation? How does this work?</summary>
+          <p>A monitor with a bright window behind it and a TV against a darker wall can look different even at the same nits. Vision adjusts to the luminance reaching the eyes from the surrounding scene; a room-center lux reading alone cannot describe this.</p>
+          <p>This optional mode places the camera at seated eye height in front of either screen. A fixed 90° field follows your gaze and meters physical luminance before exposure, using a center-weighted logarithmic average. Exposure then follows that level gradually: faster toward brightness, slower toward darkness. Switching screens retains the current adaptation; <strong>Settle now</strong> skips the wait.</p>
+          <p>The 0.8 s bright / 8 s dim time constants and global exposure curve are illustrative, not a calibrated model of your eyes. Pupil changes, local retinal adaptation, afterimages, glare, color/acuity loss and full dark adaptation over minutes are not simulated. Neither lux readings nor the lux map change because of adaptation. Disable the mode to return to the center camera and your fixed exposure.</p>
+        </details>
       </section>
 
       <section class="measurements" aria-label="Estimated daylight and screen readings" aria-busy="true">
@@ -140,7 +158,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="comparison-intro"><div class="eyebrow">A CHANGE OF PERSPECTIVE</div><h2>Same room.<br>Different direction.</h2><p>Center lux at this exact moment.<br>Everything else stays the same.</p></div>
         <div class="comparison-chart" id="comparison-chart">
           ${['North', 'East', 'South', 'West'].map((name, i) => `<button class="comparison-row" data-compare="${i * 90}" aria-label="Face ${name.toLowerCase()}"><span class="comparison-direction">${name}<small>${i * 90}°</small></span><span class="bar-track"><span class="bar-fill" id="bar-${i * 90}"></span></span><span class="bar-value" id="compare-${i * 90}">—</span></button>`).join('')}
-          <div class="chart-footnote">Click a direction to explore <span>Same exposure & screen output</span></div>
+          <div class="chart-footnote">Click a direction to explore <span id="chart-display-note">Same exposure & screen output</span></div>
         </div>
       </section>
       <footer class="workspace-footer"><span>Real weather. Calculated daylight. A little more perspective.</span><button class="text-button" id="method-button">Model & limitations ${arrowIcon}</button></footer>
@@ -154,13 +172,18 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
     <ol><li><strong>Real historical weather.</strong> ERA5 reanalysis provides direct-normal and diffuse-horizontal irradiance, dew point, and cloud cover. These are gridded model data, not a lux sensor at this building.</li>
     <li><strong>Sun & sky.</strong> NOAA solar geometry and Perez luminous efficacy convert W/m² into lux. A normalized Perez all-weather sky distributes diffuse luminance. No fixed W-to-lux multiplier.</li>
     <li><strong>Through the glass.</strong> Solid-angle aperture integration, angle-dependent double-pane Fresnel approximation, frame occlusion, and exact directional sunlight intersection.</li>
-    <li><strong>Around the room.</strong> Room and furniture patches exchange diffuse light until radiosity converges. A 15 × 15 virtual workplane grid measures combined daylight and screen light at 0.8 m, excluding samples inside furniture. The camera stays at the geometric room center.</li>
+    <li><strong>Around the room.</strong> Room and furniture patches exchange diffuse light until radiosity converges. A 15 × 15 virtual workplane grid measures combined daylight and screen light at 0.8 m, excluding samples inside furniture. The default camera stays at the geometric room center; eye-adaptation mode explicitly moves it to a seated viewing position.</li>
     <li><strong>Emissive displays.</strong> A 27-inch monitor faces into the room from the desk, and a 65-inch TV faces it from the opposite wall. Sliders set uniform white luminance in nits (cd/m²), from off to 1,000 nits. Rectangular Lambertian area-source integration calculates lux using area, distance, receiver angle and furniture occlusion, including diffuse bounces. These are idealized white fields, not HDR video or a certified DisplayHDR model.</li></ol>
     <h3>What is approximate?</h3>
     <p>Finite aperture, screen and radiosity grids, generic glazing, opaque black skyline masking, Lambertian materials and an infinite ground plane. The desk, legs, stand and display housings cast shadows and reflect diffuse light; their materials are fixed approximations. The exterior assumes a high-rise above local clutter; absolute floor height is not modeled. No other furniture, neighboring geometry, curtains, glossy screen reflections, other artificial lights, twilight, or glare certification. Interior lux is not EN 17037 or Radiance-validated.</p>
     <p>Open-Meteo’s instantaneous radiation estimates are derived from hourly averages, then linearly interpolated between hours. Time uses your chosen IANA zone with daylight saving; repeated autumn hours use the first occurrence. Dates and location changes require internet; the default Rotterdam day is bundled real data.</p>
     <h3>Reading the image</h3>
     <p>Exposure and illustrative surface colors affect the image only, never calculated lux. The lux map shows <strong>incident surface illuminance</strong> on the room and furniture, not a screen’s emitted nits; the numbers below use the horizontal <strong>workplane</strong>. Values above 50,000 lux saturate the map. Readings include daylight and both screens. At night, only the screens illuminate the room; set both to zero to switch them off. Real HDR1000 displays may reach 1,000 nits only on small highlights, not a sustained full-white field. Your browser display is tone-mapped, not calibrated to emit the selected nits.</p>
+    <h3>Eye adaptation: why and how</h3>
+    <p>The same screen luminance can look dim against a bright window and bright against a dim wall. Optional eye adaptation uses a 64 × 64 physical-luminance pass through the same room shader, covering a fixed 90° × 90° gaze-centered field independent of browser dimensions. It excludes illustrative color, exposure and heatmap colors. A center- and solid-angle-weighted geometric mean sets the adaptation target in cd/m², not lux.</p>
+    <p>The observer is 0.65 m in front of the monitor or 2.50 m in front of the TV, with eye height 1.20 m. TV distance shortens in small rooms to avoid furniture; the actual distance is shown. Log-luminance follows an asymmetric exponential response (0.8 s toward brighter, 8 s toward dimmer). The adapted level maps to 18% linear display output, with exposure capped at ±10 EV. On entry, adaptation starts from the previous center view; it persists when changing gaze, screen or lighting. Pending weather and hidden tabs pause it. Settle now applies the target immediately.</p>
+    <p>This is a perception-inspired <strong>global exposure approximation</strong>, not the full Ferwerda/Pattanaik model, a medical simulation or a discomfort/glare prediction. It does not simulate local retinal adaptation, pupil diameter, afterimages, visual acuity or rod/cone transitions. The meter floor is 0.0001 cd/m²; tiny bright sources may be missed at this resolution. Your own display and surroundings also affect what you see.</p>
+    <p class="dialog-sources">Adaptation background: <a href="https://doi.org/10.1145/237170.237262" target="_blank" rel="noreferrer">Ferwerda et al. (1996)</a> · <a href="https://doi.org/10.1145/344779.344810" target="_blank" rel="noreferrer">Pattanaik et al. (2000)</a>. The simplified parameters above are this app’s illustrative choices.</p>
     <p class="dialog-sources">Sources: <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo / ERA5</a> · <a href="https://gml.noaa.gov/grad/solcalc/calcdetails.html" target="_blank" rel="noreferrer">NOAA solar equations</a> · <a href="https://doi.org/10.1016/0038-092X(90)90055-H" target="_blank" rel="noreferrer">Perez 1990</a> · <a href="https://doi.org/10.1016/0038-092X(93)90017-I" target="_blank" rel="noreferrer">Perez 1993</a></p>
     <p class="detail-note">Weather: Open-Meteo, CC BY 4.0, using Copernicus Climate Change Service ERA5 information. Cloud percentage is reported, not applied as a second dimming factor.</p>
   </dialog>
@@ -176,10 +199,35 @@ const text = (id: string, value: string) => { element(id).textContent = value; }
 const formatLux = (value: number) => value < 10 && value > 0 ? value.toFixed(1) : Math.round(value).toLocaleString('en-GB');
 const compassName = (degrees: number) => ['North', 'North-east', 'East', 'South-east', 'South', 'South-west', 'West', 'North-west'][Math.round(degrees / 45) % 8];
 const clock = () => `${String(Math.floor(settings.hour)).padStart(2, '0')}:${String(Math.round(settings.hour % 1 * 60)).padStart(2, '0')}`;
+const luminanceLabel = (value: number) => value <= 0.00010001 ? '≤0.0001 cd/m²'
+  : `${value.toLocaleString('en-GB', { maximumSignificantDigits: 3 })} cd/m²`;
+
+function showAdaptation(reading: AdaptationReading) {
+  input('eye-adaptation').checked = reading.enabled;
+  input('eye-adaptation').disabled = !reading.ready && !reading.enabled;
+  element<HTMLSelectElement>('eye-position').value = reading.position;
+  element<HTMLSelectElement>('eye-position').disabled = !reading.enabled || !reading.ready;
+  element<HTMLButtonElement>('settle-adaptation').disabled = !reading.enabled || !reading.ready || Boolean(reading.error);
+  element('adaptation-readout').hidden = !reading.enabled;
+  input('exposure').disabled = reading.enabled;
+  text('exposure-label', reading.enabled ? 'Manual (paused)' : 'Exposure');
+  text('camera-location', reading.enabled ? `Seated at ${reading.position === 'desk' ? 'desk' : 'TV'}` : 'Camera fixed at center');
+  element('reset-view').title = reading.enabled ? 'Face the selected screen again' : 'Face the window again';
+  text('chart-display-note', reading.enabled ? 'Lux values independent of view' : 'Same exposure & screen output');
+  const valid = reading.ready && !reading.error;
+  text('adaptation-target', valid ? luminanceLabel(reading.target) : '—');
+  text('adaptation-current', valid ? luminanceLabel(reading.adapted) : '—');
+  text('adaptation-exposure', valid ? `${reading.exposure >= 0 ? '+' : ''}${reading.exposure.toFixed(2)} EV` : '—');
+  text('eye-position-note', `${reading.position === 'desk' ? 'Desk' : 'TV'} · ${reading.distance.toFixed(2)} m from screen · eye height 1.20 m. Lux readings below remain on the 0.8 m workplane, not at the eyes.`);
+  text('adaptation-status', reading.error ? `Adaptation unavailable: ${reading.error}. Switch the mode off and on to retry.`
+    : !reading.ready ? 'Paused · waiting for updated scene'
+    : `${reading.settled ? 'Settled' : reading.target > reading.adapted ? 'Adjusting to brighter surroundings' : 'Adjusting to dimmer surroundings'}${reading.limited ? ' · display exposure capped at ±10 EV' : ''}`);
+}
+
 let renderer: RoomRenderer | undefined;
 let rendererError = '';
 try {
-  renderer = new RoomRenderer(element('viewport'));
+  renderer = new RoomRenderer(element('viewport'), showAdaptation);
 } catch (error) {
   rendererError = `3D view unavailable: ${error instanceof Error ? error.message : String(error)}. WebGL2 is required.`;
   console.error(error);
@@ -211,6 +259,7 @@ function updateLabels() {
   text('day-value', `${dayOfYear(settings.date)} / ${days}`);
   text('coordinates', `${Math.abs(settings.latitude).toFixed(4)}° ${settings.latitude >= 0 ? 'N' : 'S'} · ${Math.abs(settings.longitude).toFixed(4)}° ${settings.longitude >= 0 ? 'E' : 'W'}`);
   text('room-dimensions', `${settings.size} × ${settings.size} × ${settings.height} m`);
+  element<HTMLSelectElement>('eye-position').options[1].textContent = `TV · ${eyeView('tv', settings.size).distance.toFixed(2)} m`;
   document.querySelectorAll<HTMLButtonElement>('[data-orientation], [data-compare]').forEach(button => {
     const active = Number(button.dataset.orientation ?? button.dataset.compare) === settings.orientation;
     button.classList.toggle('active', active);
@@ -223,6 +272,7 @@ function updateLabels() {
 }
 
 function markBusy(message: string) {
+  renderer?.setSimulationPending();
   element('viewport-status').hidden = false;
   element('viewport-status').classList.remove('failed');
   element('viewport').classList.add('pending');
@@ -481,8 +531,14 @@ for (const id of ['daylight-view', 'lux-view']) {
   });
 }
 element('reset-view').addEventListener('click', () => renderer?.resetView());
-element('look-desk').addEventListener('click', () => renderer?.resetView());
+element('look-desk').addEventListener('click', () => renderer?.lookAtDesk());
 element('look-tv').addEventListener('click', () => renderer?.lookAtTv());
+input('eye-adaptation').addEventListener('change', () => renderer?.setEyeAdaptation(input('eye-adaptation').checked));
+element<HTMLSelectElement>('eye-position').addEventListener('change', () => {
+  const position = element<HTMLSelectElement>('eye-position').value;
+  if (position === 'desk' || position === 'tv') renderer?.setEyePosition(position);
+});
+element('settle-adaptation').addEventListener('click', () => renderer?.settleAdaptation());
 element('retry').addEventListener('click', () => weather ? scheduleSimulation() : refreshWeather());
 const dialog = element<HTMLDialogElement>('method-dialog');
 for (const id of ['about-button', 'method-button']) element(id).addEventListener('click', () => dialog.showModal());

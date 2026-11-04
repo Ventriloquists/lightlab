@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { FRAME, MULLION } from './physics';
 import { BOX_COUNT, furnitureLayout, MONITOR_BOX, TV_BOX } from './furniture';
+import { ADAPTATION_TOLERANCE, adaptationExposure, adaptationStep, eyeView, METER_LOG_MIN, METER_LOG_RANGE, METER_SIZE, meterLogLuminance, meterWeights, MIN_LUMINANCE } from './adaptation';
+import type { AdaptationReading, EyePosition } from './adaptation';
 import type { Settings, Simulation } from './types';
 
 const vertexShader = `
@@ -28,6 +30,7 @@ uniform float uGlass;
 uniform float uObstruction;
 uniform float uExposure;
 uniform float uHeat;
+uniform float uMeter;
 uniform float uResolution;
 uniform float uSurfaceCount;
 uniform vec3 uReflectance;
@@ -107,7 +110,14 @@ vec3 heatColor(float lux) {
   return t < 0.4 ? mix(a, b, t / 0.4) : t < 0.78 ? mix(b, c, (t - 0.4) / 0.38) : mix(c, d, (t - 0.78) / 0.22);
 }
 
-vec3 toneMap(vec3 luminance) {
+vec3 toneMap(vec3 luminance, float photometricLuminance) {
+  if (uMeter > 0.5) {
+    float logL = log2(max(${MIN_LUMINANCE}, photometricLuminance));
+    float encodedValue = min(16777215.0, floor(clamp((logL - ${METER_LOG_MIN.toFixed(1)}) / ${METER_LOG_RANGE.toFixed(1)}, 0.0, 1.0) * 16777215.0 + 0.5));
+    float r = floor(encodedValue / 65536.0);
+    float g = floor(mod(encodedValue, 65536.0) / 256.0);
+    return vec3(r, g, mod(encodedValue, 256.0)) / 255.0;
+  }
   vec3 exposed = max(vec3(0.0), luminance) * exp2(uExposure) / 1000.0;
   return pow(exposed / (1.0 + exposed), vec3(1.0 / 2.2));
 }
@@ -117,7 +127,7 @@ vec3 surfaceColor(vec3 point, vec3 normal, vec2 uv, float face, float reflectanc
   vec3 baked = texture2D(uAtlas, vec2((face + boundedUv.x) / uSurfaceCount, boundedUv.y)).rgb;
   float sunlight = directLux(point, normal);
   float lux = baked.x + baked.y + baked.z + sunlight;
-  if (uHeat > 0.5) return heatColor(lux);
+  if (uHeat > 0.5 && uMeter < 0.5) return heatColor(lux);
   float warmth = clamp(1.0 - uSun.y, 0.0, 1.0);
   vec3 sunColor = mix(vec3(1.06, 1.0, 0.88), vec3(1.30, 0.96, 0.63), warmth);
   vec3 light = baked.x * vec3(0.92, 0.99, 1.12) + baked.y * vec3(1.02, 1.0, 0.94) + vec3(baked.z) + sunlight * sunColor;
@@ -130,7 +140,7 @@ vec3 surfaceColor(vec3 point, vec3 normal, vec2 uv, float face, float reflectanc
       tint *= mix(0.83, 1.0, smoothstep(0.0, 0.012, min(plank, 1.0 - plank)));
     }
   }
-  return toneMap(tint * light * reflectance / PI + vec3(emission));
+  return toneMap(tint * light * reflectance / PI + vec3(emission), lux * reflectance / PI + emission);
 }
 
 void main() {
@@ -220,7 +230,7 @@ void main() {
     gl_FragColor = vec4(surfaceColor(point, normal, uv, face, reflectance, face < 0.5, 0.0), 1.0);
     return;
   }
-  gl_FragColor = vec4(toneMap(color * luminance), 1.0);
+  gl_FragColor = vec4(toneMap(color * luminance, luminance), 1.0);
 }`;
 
 export class RoomRenderer {
@@ -237,9 +247,30 @@ export class RoomRenderer {
   private lastY = 0;
   private frame = 0;
   private height = 3;
+  private size = 6;
+  private pending = true;
+  private manualExposure = 0;
+  private eyeEnabled = false;
+  private eyePosition: EyePosition = 'desk';
+  private centerAngles = { yaw: 0, pitch: -0.25 };
+  private adaptedLog = Math.log2(1000 * 0.18 / 0.82);
+  private targetLog = this.adaptedLog;
+  private meterDirty = true;
+  private seedFromCenter = false;
+  private settleRequested = false;
+  private previousTime = 0;
+  private lastNotification = 0;
+  private adaptationError: string | undefined;
+  private meterTarget = new THREE.WebGLRenderTarget(METER_SIZE, METER_SIZE, {
+    type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
+    minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+  });
+  private meterCamera = new THREE.PerspectiveCamera(90, 1, 0.1, 100);
+  private meterPixels = new Uint8Array(METER_SIZE * METER_SIZE * 4);
+  private weights = meterWeights();
   private abort = new AbortController();
 
-  constructor(private container: HTMLElement) {
+  constructor(private container: HTMLElement, private onAdaptation: (reading: AdaptationReading) => void = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -256,7 +287,7 @@ export class RoomRenderer {
         uPerez: { value: new THREE.Vector4(0, -1, 0, -1) }, uPerezE: { value: 0 },
         uNormalization: { value: 0 }, uGround: { value: 0 }, uDni: { value: 0 },
         uSize: { value: 6 }, uHeight: { value: 3 }, uGlass: { value: 0.65 },
-        uObstruction: { value: 0 }, uExposure: { value: 0 }, uHeat: { value: 0 },
+        uObstruction: { value: 0 }, uExposure: { value: 0 }, uHeat: { value: 0 }, uMeter: { value: 0 },
         uResolution: { value: 1 }, uReflectance: { value: new THREE.Vector3(0.25, 0.8, 0.7) },
         uAtlas: { value: this.texture },
         uSurfaceCount: { value: 5 + BOX_COUNT * 6 },
@@ -268,7 +299,9 @@ export class RoomRenderer {
         uNits: { value: new THREE.Vector2() },
       },
     });
-    this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material));
+    const fullscreen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    fullscreen.frustumCulled = false;
+    this.scene.add(fullscreen);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     const canvas = this.renderer.domElement;
@@ -286,7 +319,7 @@ export class RoomRenderer {
       this.pitch = THREE.MathUtils.clamp(this.pitch - (event.clientY - this.lastY) * 0.004, -1.35, 1.35);
       this.lastX = event.clientX;
       this.lastY = event.clientY;
-      this.draw();
+      this.draw(true);
     }, options);
     const release = () => { this.dragging = false; canvas.classList.remove('dragging'); };
     canvas.addEventListener('pointerup', release, options);
@@ -299,7 +332,11 @@ export class RoomRenderer {
       if (event.key === 'ArrowRight') this.yaw -= 0.08;
       if (event.key === 'ArrowUp') this.pitch = Math.min(1.35, this.pitch + 0.08);
       if (event.key === 'ArrowDown') this.pitch = Math.max(-1.35, this.pitch - 0.08);
-      this.draw();
+      this.draw(true);
+    }, options);
+    document.addEventListener('visibilitychange', () => {
+      this.previousTime = 0;
+      if (!document.hidden) this.draw();
     }, options);
     this.resize();
   }
@@ -315,7 +352,12 @@ export class RoomRenderer {
   }
 
   update(result: Simulation, settings: Settings) {
+    const resized = this.size !== settings.size;
     this.height = settings.height;
+    this.size = settings.size;
+    this.pending = false;
+    this.previousTime = 0;
+    if (resized && this.eyeEnabled) this.faceEyeScreen();
     this.texture.dispose();
     const half = Uint16Array.from(result.atlas, value => THREE.DataUtils.toHalfFloat(Math.min(value, 65504)));
     this.texture = new THREE.DataTexture(half, result.resolution * result.surfaceCount, result.resolution, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -348,22 +390,147 @@ export class RoomRenderer {
     u.uGlass.value = settings.transmittance;
     u.uObstruction.value = Math.sin(settings.obstruction * Math.PI / 180);
     u.uReflectance.value.set(settings.floorReflectance, settings.ceilingReflectance, settings.wallReflectance);
-    this.draw();
+    this.draw(true);
   }
 
-  setExposure(value: number) { this.material.uniforms.uExposure.value = value; this.draw(); }
+  setExposure(value: number) { this.manualExposure = value; this.draw(); }
   setHeatmap(enabled: boolean) { this.material.uniforms.uHeat.value = enabled ? 1 : 0; this.draw(); }
-  resetView() { this.yaw = 0; this.pitch = -0.25; this.draw(); }
-  lookAtTv() { this.yaw = Math.PI; this.pitch = -0.04; this.draw(); }
+  resetView() {
+    if (this.eyeEnabled) this.faceEyeScreen();
+    else { this.yaw = 0; this.pitch = -0.25; }
+    this.draw(true);
+  }
+  lookAtDesk() {
+    if (this.eyeEnabled) this.setEyePosition('desk');
+    else this.resetView();
+  }
+  lookAtTv() {
+    if (this.eyeEnabled) this.setEyePosition('tv');
+    else { this.yaw = Math.PI; this.pitch = -0.04; this.draw(true); }
+  }
 
-  private draw() {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      this.camera.position.set(0, this.height / 2, 0);
-      this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-      this.camera.updateMatrixWorld();
+  setSimulationPending() {
+    this.pending = true;
+    this.previousTime = 0;
+    this.notifyAdaptation();
+  }
+
+  setEyeAdaptation(enabled: boolean) {
+    if (enabled === this.eyeEnabled) return;
+    this.eyeEnabled = enabled;
+    this.adaptationError = undefined;
+    this.previousTime = 0;
+    if (enabled) {
+      this.centerAngles = { yaw: this.yaw, pitch: this.pitch };
+      this.seedFromCenter = true;
+      this.faceEyeScreen();
+    } else {
+      this.yaw = this.centerAngles.yaw;
+      this.pitch = this.centerAngles.pitch;
+      this.seedFromCenter = false;
+      this.settleRequested = false;
+    }
+    this.notifyAdaptation();
+    this.draw(true);
+  }
+
+  setEyePosition(position: EyePosition) {
+    this.eyePosition = position;
+    if (this.eyeEnabled) this.faceEyeScreen();
+    this.previousTime = 0;
+    this.draw(true);
+    this.notifyAdaptation();
+  }
+
+  settleAdaptation() { this.settleRequested = true; this.draw(); }
+
+  private faceEyeScreen() {
+    const view = eyeView(this.eyePosition, this.size);
+    this.yaw = view.yaw;
+    this.pitch = view.pitch;
+  }
+
+  private placeCamera(center = false) {
+    if (this.eyeEnabled && !center) this.camera.position.fromArray(eyeView(this.eyePosition, this.size).origin);
+    else this.camera.position.set(0, this.height / 2, 0);
+    const angles = center ? this.centerAngles : { yaw: this.yaw, pitch: this.pitch };
+    this.camera.rotation.set(angles.pitch, angles.yaw, 0, 'YXZ');
+    this.camera.updateMatrixWorld();
+  }
+
+  private meterScene() {
+    const u = this.material.uniforms;
+    const target = this.renderer.getRenderTarget();
+    const clearAlpha = this.renderer.getClearAlpha();
+    this.meterPixels.fill(0);
+    try {
+      u.uMeter.value = 1;
+      u.uProjectionInverse.value = this.meterCamera.projectionMatrixInverse;
+      this.renderer.setClearAlpha(0);
+      this.renderer.setRenderTarget(this.meterTarget);
       this.renderer.render(this.scene, this.camera);
+      this.renderer.readRenderTargetPixels(this.meterTarget, 0, 0, METER_SIZE, METER_SIZE, this.meterPixels);
+      return meterLogLuminance(this.meterPixels, this.weights);
+    } finally {
+      u.uMeter.value = 0;
+      u.uProjectionInverse.value = this.camera.projectionMatrixInverse;
+      this.renderer.setRenderTarget(target);
+      this.renderer.setClearAlpha(clearAlpha);
+    }
+  }
+
+  private notifyAdaptation() {
+    const exposure = adaptationExposure(this.adaptedLog);
+    this.onAdaptation({
+      enabled: this.eyeEnabled, ready: !this.pending && (!this.eyeEnabled || (!this.meterDirty && !this.seedFromCenter)), position: this.eyePosition,
+      distance: eyeView(this.eyePosition, this.size).distance, target: 2 ** this.targetLog,
+      adapted: 2 ** this.adaptedLog, exposure: exposure.ev, limited: exposure.limited,
+      settled: Math.abs(this.targetLog - this.adaptedLog) <= ADAPTATION_TOLERANCE,
+      error: this.adaptationError,
+    });
+  }
+
+  private draw(remeter = false) {
+    this.meterDirty ||= remeter;
+    if (remeter && this.eyeEnabled) this.previousTime = performance.now();
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(time => {
+      this.frame = 0;
+      if (document.hidden) return;
+      let metered = false;
+      if (this.eyeEnabled && !this.pending && !this.adaptationError) {
+        try {
+          if (this.seedFromCenter) {
+            this.placeCamera(true);
+            this.adaptedLog = this.meterScene();
+            this.seedFromCenter = false;
+          }
+          this.placeCamera();
+          if (this.meterDirty) {
+            this.targetLog = this.meterScene();
+            this.meterDirty = false;
+            metered = true;
+          }
+        } catch (error) {
+          this.adaptationError = error instanceof Error ? error.message : String(error);
+          console.error('Eye adaptation unavailable:', error);
+        }
+        const dt = this.previousTime === 0 ? 0 : (time - this.previousTime) / 1000;
+        this.adaptedLog = this.settleRequested ? this.targetLog : adaptationStep(this.adaptedLog, this.targetLog, dt);
+        if (Math.abs(this.targetLog - this.adaptedLog) <= ADAPTATION_TOLERANCE) this.adaptedLog = this.targetLog;
+        this.settleRequested = false;
+        this.previousTime = time;
+      }
+      this.placeCamera();
+      this.material.uniforms.uExposure.value = this.eyeEnabled ? adaptationExposure(this.adaptedLog).ev : this.manualExposure;
+      this.renderer.render(this.scene, this.camera);
+      const adapting = this.eyeEnabled && !this.pending && !this.adaptationError
+        && Math.abs(this.targetLog - this.adaptedLog) > ADAPTATION_TOLERANCE;
+      if (metered || !adapting || time - this.lastNotification >= 100) {
+        this.notifyAdaptation();
+        this.lastNotification = time;
+      }
+      if (adapting) this.draw();
     });
   }
 
@@ -372,6 +539,7 @@ export class RoomRenderer {
     this.resizeObserver.disconnect();
     cancelAnimationFrame(this.frame);
     this.texture.dispose();
+    this.meterTarget.dispose();
     this.scene.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     this.material.dispose();
     this.renderer.dispose();

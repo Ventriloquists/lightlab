@@ -1,6 +1,6 @@
 # Daylight Lab
 
-A Vite + TypeScript + Three.js daylight explorer. One square high-rise room, one floor-to-ceiling window wall, a desk with a monitor, a TV on the opposite wall, and a camera fixed at the room's **geometric center**. Drag or use arrow keys to look around without moving, or use **Look at desk / Look at TV**.
+A Vite + TypeScript + Three.js daylight explorer. One square high-rise room, one floor-to-ceiling window wall, a desk with a monitor, a TV on the opposite wall, and a default camera fixed at the room's **geometric center**. Drag or use arrow keys to look around, or use **Look at desk / Look at TV**. The optional **Eye adaptation** mode explicitly moves the camera to seated viewing positions.
 
 ## Run
 
@@ -27,6 +27,7 @@ Open the localhost URL printed by Vite. WebGL2 and Web Workers are required. The
 - Square-room dimensions, glazing visible transmittance, wall/floor/ceiling reflectance, ground albedo and a uniform skyline obstruction angle.
 - Independent **0–1,000 nit** sliders for the 27-inch monitor and 65-inch TV, with their individual contributions to center lux shown below each slider.
 - Fixed-exposure daylight rendering or a logarithmic surface-lux map. Exposure changes only the image.
+- Optional dynamic eye-adaptation approximation at the desk and TV, with physical scene-luminance readouts and a **Settle now** button.
 - Center and average **horizontal workplane** illuminance at 0.8 m, including daylight and screens; sampled sunlight coverage; and a four-orientation center-lux comparison at the same instant and screen settings.
 
 The room is modeled above local clutter with a distant horizon. Absolute floor elevation does not enter this infinite-ground/sky model; use the skyline mask to approximate surrounding obstructions. Raising the mask above 0° blocks all directions below it, including ground light.
@@ -46,6 +47,32 @@ A 24 × 16 midpoint quadrature evaluates each rectangle. Emission is one-sided, 
 The desk, legs, stand and housings use fixed diffuse reflectances of 0.45, 0.12, 0.08 and 0.04 respectively. These are generic materials, not measured product specifications. Screen-off mode removes emission but leaves the physical display, shadows and diffuse surface reflection.
 
 **HDR1000 is not a full-field brightness guarantee or a complete display model.** Actual HDR screens may reach 1,000 nits only on small highlights, with automatic brightness limiting and different sustained output. This app's 1,000-nit setting deliberately means a full white field at that luminance. It does not simulate content-dependent dimming, HDR transfer functions, specular screen glare or DisplayHDR certification. The browser image is tone-mapped; it does not make your physical display output the selected nits.
+
+## Eye adaptation: why and how
+
+### Why use a viewing-position mode?
+
+Room illuminance (lux) and perceived screen brightness are different quantities. Lux measures light arriving on a particular receiving plane; the eyes see **luminance** (cd/m²) distributed across a field of view. A bright window behind the monitor can drive adaptation upward, making the same screen output look relatively dim. Facing the TV replaces that window with a different wall and lighting distribution. Merely adjusting exposure from the center workplane lux would miss both the direction and the visual surroundings.
+
+**Eye adaptation** is opt-in. The default center camera and manual exposure remain available for fixed-exposure comparisons. Enabling the mode places an observer at **1.20 m eye height**, **0.65 m in front of the monitor** or **2.50 m in front of the TV**, initially looking at its center. In small rooms the TV distance is `min(2.5, room side - 1.6)` m to keep the eye clear of the desk/monitor; the actual distance is displayed. The eye stays anchored while you drag to change gaze.
+
+### What is calculated?
+
+1. A **64 × 64 metering pass** uses the same analytic room/furniture shader and light-transport atlas as the displayed image. It samples a fixed **90° × 90° perspective field** centered on the gaze, independent of browser aspect ratio. This reference field may extend beyond the visible viewport crop. On surfaces it reads `L = reflectance × incident lux / pi + emitted nits`; through glass it reads transmitted sky/ground/sun luminance.
+2. The meter bypasses exposure, tone mapping, the lux map, and illustrative material tints. Log₂ luminance is packed into 24-bit RGB over `[-16, 32]` stops, with a **0.0001 cd/m²** floor. Invalid readbacks produce an explicit error, not a dark-scene fallback.
+3. Each ray has weight `(0.25 + 0.75 × exp(-angle² / (2 × sigma²))) × solidAngle`, with `sigma = 20°` and the perspective-pixel solid-angle factor `(1 + x² + y²)^(-3/2)`. The target is the **weighted geometric mean**, `a_target = sum(w × log₂ L) / sum(w)`. This is a practical global tone-mapping heuristic, not a uniquely correct physiological adaptation measure.
+4. The current adapted log-luminance follows `a_next = a_target + (a_current - a_target) × exp(-dt / tau)`. The illustrative time constants are **0.8 s toward brighter** and **8 s toward dimmer** surroundings: one time constant closes about 63% of the log-space gap, not the whole adjustment. This exponential update is frame-rate independent.
+5. Exposure maps the adapted level to **18% linear output** under the existing Reinhard curve: `EV = log₂(1000 × 0.18 / 0.82) - a_current`. It is capped at **±10 EV**, with a visible cap notice. A fully unlit scene remains black; increasing exposure does not generate light.
+
+On entry, the previous center view seeds the adapted state. Switching positions, gaze, orientation, time or screen brightness changes the target **without resetting the current adaptation**. Pending weather/calculations and hidden tabs pause the response. **Settle now** sets the current state to the latest target immediately. Disabling the mode restores the center-view direction and the previous manual exposure.
+
+The UI shows the target luminance, current adapted luminance, automatic exposure and adjustment status. Manual exposure is disabled while adaptation is active so the two mechanisms do not compete. **All workplane lux readings and orientation comparisons remain physical, unchanged by eye position or exposure.** The lux map remains an unadapted incident-lux visualization; it is not a perceived-brightness map.
+
+### What this does not claim
+
+This is a **perception-inspired global exposure approximation**, not a calibrated simulation of an individual's vision or the full Ferwerda/Pattanaik models. The field size, spatial weights, time constants and 18% mapping are explicit illustrative choices. Actual vision has local retinal adaptation, pupil responses, rod/cone transitions, afterimages, color/acuity changes and dark adaptation that can take minutes. These are not modeled. A small solar disk or other tiny bright sources can be under-sampled by the meter, so this is not a glare, discomfort, readability or safety predictor. Glossy screen reflections remain outside the room model. Your real display's luminance and viewing environment also affect the apparent result.
+
+The rationale follows the distinction between scene luminance, adaptation state and tone reproduction discussed in Ferwerda et al. (1996) and Pattanaik et al. (2000); the implementation deliberately uses a smaller, documented approximation rather than presenting their full physiological models as implemented.
 
 ## Real data, not simulated weather
 
@@ -73,7 +100,7 @@ Weather timestamps are UTC Unix time. `Intl` converts the selected local civil t
 5. **Window:** 384 aperture samples integrate `L × cos(receiver) × cos(window) × dA / distance²`, multiplied by angle-dependent transmission. Three glazed panels have a 45 mm perimeter and 40 mm internal mullions. A normalized two-pane Schlick/Fresnel approximation preserves the selected normal-incidence visible transmittance and attenuates grazing light. It is not a product-specific glazing BSDF.
 6. **Direct sun:** Analytical ray/window intersection and cosine projection. Frames, mullions and furniture block the beam. The renderer evaluates this per pixel; radiosity patches use nine direct samples per patch. Both sky and interreflection paths also test furniture visibility.
 7. **Interreflection:** 782 Lambertian patches (500 room + 282 furniture) exchange diffuse flux with a cached, visibility-tested geometric form-factor matrix. A common scaling, if needed, keeps each form-factor row sum at most one while preserving area reciprocity. Iteration solves `J_i = rho_i × (E_external,i + sum_j F_ij × J_j)` to relative tolerance `1e-6`, with an explicit failure if convergence is not reached. Daylight and the two screen sources are solved separately so their contributions remain identifiable. The glazing boundary absorbs exiting light; inward glass reflections are not modeled.
-8. **Readings:** The center sensor is at `(0, 0.8, 0)`, distinct from the camera at `(0, height/2, 0)`. A 15 × 15 midpoint workplane grid covers the floor area inset 0.3 m from each wall, excluding points inside furniture. The actual sample count is displayed. Average, min/max and direct-sun coverage refer to these sample points, not a continuous spatial integral.
+8. **Readings:** The center sensor is at `(0, 0.8, 0)`, distinct from the default camera at `(0, height/2, 0)` and the optional seated eye positions. A 15 × 15 midpoint workplane grid covers the floor area inset 0.3 m from each wall, excluding points inside furniture. The actual sample count is displayed. Average, min/max and direct-sun coverage refer to these sample points, not a continuous spatial integral.
 
 ## Rendering and performance
 
@@ -81,13 +108,17 @@ The Three.js renderer draws one fullscreen quad. The GLSL fragment shader inters
 
 The light solver runs in a module worker. Geometry/form factors are reused until room dimensions change. Unit-nit screen transport is cached per geometry and reflectance, then scaled linearly, so screen brightness changes do not recompute the area-source integrals for patches or their radiosity. Input events are debounced and pending simulations coalesced; obsolete worker responses cannot overwrite newer settings. Rendering is on demand, with device pixel ratio capped at 1.75. The half-float atlas uses 590 × 10 texels, with lower-resolution furniture patches resampled into their face tiles; sunlight remains pixel-sharp rather than being baked into it.
 
-The daylight image uses fixed exposure, approximate sky/sun colors and decorative floor grain. Display tone mapping and color are **not a calibrated luminance display** and never feed back into lux calculations. The surface map is logarithmic from 0 to 50,000 lux, saturating above that; its surface values are distinct from the workplane readings.
+The image uses fixed exposure by default, approximate sky/sun colors and decorative floor grain. Eye-adaptation mode adds a small metering pass only when physical lighting or gaze changes, not on every adaptation frame; its weights are precomputed, and only 16 KB is read back per meter pass. Animation runs while adaptation is settling and stops within 0.01 log₂ units of the target; idle fixed-exposure rendering stays on demand. The fullscreen quad bypasses world-space frustum culling so the seated cameras and meter cannot accidentally cull the analytic scene.
+
+Display tone mapping and color are **not a calibrated luminance display** and never feed back into lux calculations. The surface map is logarithmic from 0 to 50,000 lux, saturating above that; its surface values are distinct from the workplane readings.
 
 ## Accuracy and limitations
 
 **These are physically based illuminance estimates, not measured lux or certified lighting-study results.** Real historical data does not remove uncertainty from luminous efficacy, finite numerical integration or assumptions about a building.
 
 The solver has unit checks for solar position against the NREL SPA example (within 0.05°), sky flux normalization (within 0.5%), an independent isotropic angular/aperture integral (within 2%), rectangular-emitter integration against an analytic solution (within 0.2%), energy conservation, area reciprocity, frame/furniture occlusion, screen-output linearity and independence, zero transmission, night conditions, time zones, missing weather and orientation consistency. These are numerical checks, **not an absolute indoor-lux accuracy guarantee**.
+
+Adaptation tests cover luminance encoding/decoding, spatial weights, geometric averaging, invalid readbacks, asymmetric time constants, frame-rate independence, exposure calibration/limits and seated-camera clearance. These test the stated computational model, not biological accuracy.
 
 Remaining approximations include:
 
@@ -108,3 +139,5 @@ For design compliance, use surveyed geometry, measured glazing/BSDF data, an app
 - Perez, Seals & Michalsky (1993), *All-weather model for sky luminance distribution*, [DOI:10.1016/0038-092X(93)90017-I](https://doi.org/10.1016/0038-092X(93)90017-I).
 - Published Perez numerical coefficient tables and application conventions were cross-checked against [Radiance gendaylit](https://github.com/NREL/Radiance/blob/master/src/gen/gendaylit.c). This application independently implements the equations; it does not embed the Radiance engine.
 - [NREL Solar Position Algorithm](https://www.nrel.gov/docs/fy08osti/34302.pdf), reference example used in solar-position tests.
+- Ferwerda, Pattanaik, Shirley & Greenberg (1996), *A Model of Visual Adaptation for Realistic Image Synthesis*, [DOI:10.1145/237170.237262](https://doi.org/10.1145/237170.237262).
+- Pattanaik, Tumblin, Yee & Greenberg (2000), *Time-Dependent Visual Adaptation for Fast Realistic Image Display*, [DOI:10.1145/344779.344810](https://doi.org/10.1145/344779.344810). Both works are listed with papers on [Pattanaik's publication page](https://www.cs.ucf.edu/~sumant/publications.html). They inform the rationale; the app does not implement their full models.
