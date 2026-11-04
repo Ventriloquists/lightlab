@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <title>Daylight Lab — A room. A different light.</title>
+  <desc>A sage and cream architectural illustration of sunlight entering a room through a full window wall, with a desk and monitor.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#cad9cf"/>
+      <stop offset="1" stop-color="#eef0d9"/>
+    </linearGradient>
+    <linearGradient id="floor" x2="1" y2="1">
+      <stop stop-color="#e4d8b8"/>
+      <stop offset="1" stop-color="#b5bea8"/>
+    </linearGradient>
+    <linearGradient id="beam" x2="0" y2="1">
+      <stop stop-color="#fff5c3"/>
+      <stop offset="1" stop-color="#f6e1a3" stop-opacity=".45"/>
+    </linearGradient>
+    <clipPath id="room"><rect x="650" y="100" width="494" height="422" rx="18"/></clipPath>
+  </defs>
+  <rect width="1200" height="630" fill="#f5f4ee"/>
+  <circle cx="1105" cy="91" r="218" fill="#e8ecdf"/>
+  <g transform="translate(56 45)">
+    <rect width="46" height="46" rx="11" fill="#293d35"/>
+    <path d="M14 31h18l6 8H8z" fill="#e9c777" opacity=".8"/>
+    <rect x="13" y="10" width="20" height="22" rx="1" fill="#526b59" stroke="#f5f4ee" stroke-width="2"/>
+    <circle cx="28" cy="17" r="4.5" fill="#f3d48a"/>
+    <path d="M23 11v20M14 22h18" stroke="#f5f4ee" stroke-width="2"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="116" y="77" fill="#293d35" font-size="29" font-weight="700" letter-spacing="-1">daylight<tspan font-weight="400">lab</tspan></text>
+    <text x="57" y="172" fill="#6c8065" font-size="12" font-weight="700" letter-spacing="3">LIGHT, FROM A NEW PERSPECTIVE</text>
+    <text x="52" y="263" fill="#293d35" font-size="76" font-weight="500" letter-spacing="-4">A room.</text>
+    <text x="52" y="347" fill="#293d35" font-size="76" font-weight="500" letter-spacing="-4">A different light.</text>
+    <text x="57" y="399" fill="#73806c" font-size="22">Explore daylight, screens, and perception.</text>
+    <text x="57" y="431" fill="#73806c" font-size="22">Real weather. A world of possibilities.</text>
+    <g font-size="11" font-weight="700" letter-spacing="1.2" fill="#526a46">
+      <rect x="56" y="467" width="133" height="34" rx="17" fill="#e4ead9"/>
+      <text x="74" y="489">REAL WEATHER</text>
+      <rect x="199" y="467" width="133" height="34" rx="17" fill="#e4ead9"/>
+      <text x="220" y="489">3D LIGHTING</text>
+      <rect x="342" y="467" width="170" height="34" rx="17" fill="#e4ead9"/>
+      <text x="363" y="489">EYE ADAPTATION</text>
+    </g>
+  </g>
+  <g clip-path="url(#room)">
+    <rect x="650" y="100" width="494" height="422" fill="#d2dbc8"/>
+    <path d="m650 100 74 53h336l84-53z" fill="#eef0e5"/>
+    <path d="m650 100 74 53v238l-74 131z" fill="#c9d2be"/>
+    <path d="m1060 153 84-53v422l-84-131z" fill="#e8ebdb"/>
+    <path d="m724 391-74 131h494l-84-131z" fill="url(#floor)"/>
+    <rect x="724" y="153" width="336" height="238" fill="url(#sky)"/>
+    <circle cx="1000" cy="203" r="32" fill="#fff5c9"/>
+    <circle cx="1000" cy="203" r="45" fill="none" stroke="#fff5c9" stroke-opacity=".28" stroke-width="10"/>
+    <path d="M724 302h336v89H724z" fill="#d3ddc8"/>
+    <path d="m793 391-83 131h115l63-131zm112 0-58 131h116l38-131zm113 0-32 131h118l9-131z" fill="url(#beam)"/>
+    <g fill="none" stroke="#526558" stroke-width="6">
+      <rect x="724" y="153" width="336" height="238"/>
+      <path d="M836 153v238m112-238v238"/>
+    </g>
+    <path d="m806 435-35 45h186l-29-45z" fill="#737e67" opacity=".27"/>
+    <path d="m804 363-20 24h163l-18-24z" fill="#f3eedc"/>
+    <path d="M784 387h163v7H784z" fill="#b9b99c"/>
+    <g stroke="#53604e" stroke-width="7">
+      <path d="m793 394-2 48m147-48 2 48m-124-67v48m98-48v48"/>
+    </g>
+    <rect x="834" y="308" width="65" height="43" rx="3" fill="#293d35"/>
+    <rect x="838" y="312" width="57" height="35" rx="1" fill="#d5ddce"/>
+    <path d="M866 351v17m-12 3h25" stroke="#354a3c" stroke-width="5"/>
+    <path d="m661 469 55-89v-89z" fill="#fff5ce" opacity=".65"/>
+  </g>
+  <rect x="650.5" y="100.5" width="493" height="421" rx="18" fill="none" stroke="#bac8b3"/>
+  <g transform="translate(1087 491)">
+    <circle r="35" fill="#f5f4ee" stroke="#d3ddc9"/>
+    <circle r="23" fill="none" stroke="#d5ddcc"/>
+    <path d="m0-19 6 22-6-4-6 4z" fill="#526b46" transform="rotate(32)"/>
+    <circle r="3" fill="#526b46"/>
+    <text y="-41" text-anchor="middle" fill="#6f8064" font-family="Arial, Helvetica, sans-serif" font-size="10">N</text>
+  </g>
+  <path d="M56 554h1088" stroke="#d9dfcf"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#7b8871">
+    <text x="57" y="589">One window. Every direction.</text>
+    <text x="1143" y="589" text-anchor="end">ventriloquists.ai/lightlab</text>
+  </g>
+</svg>

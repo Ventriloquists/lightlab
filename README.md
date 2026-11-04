@@ -19,6 +19,26 @@ npm run preview
 
 Open the localhost URL printed by Vite. WebGL2 and Web Workers are required. The server binds to loopback, not the public network.
 
+## Publish
+
+The [Publish Web workflow](.github/workflows/web.yml) runs on pushes to `main` or manual dispatch from `main`. It uses Node.js 24, installs locked dependencies with `npm ci`, runs `npm test` and `npm run build`, then publishes the contents of `dist/` to the `web` branch using `Systemcluster/actions`. The publishing job requires repository contents write permission. Hosting must be configured separately to serve the generated branch.
+
+Builds use relative asset URLs (`base: './'` in [vite.config.ts](vite.config.ts)), including the simulation worker and bundled weather data. The same `dist/` can be served at the domain root or a subpath such as `/apps/daylight/` without rebuilding. Serve directory URLs with a trailing slash (or redirect to one), or load `/apps/daylight/index.html` directly.
+
+### Branding and social previews
+
+The canonical public URL is **https://ventriloquists.ai/lightlab/**. [index.html](index.html) includes a description, canonical URL, Open Graph and Twitter large-image metadata with image alt text, and WebApplication structured data. Social image URLs are deliberately absolute so crawlers can resolve them without running JavaScript. If the public URL changes, update the canonical/social/structured-data links, the social-card artwork and the metadata tests.
+
+The original window-and-sun mark and architectural social illustration are in [assets/brand/](assets/brand/). To regenerate the checked-in public assets after editing them:
+
+```sh
+npm run assets:generate
+```
+
+The generator uses the development-only `sharp` dependency to produce an SVG favicon, multi-size ICO fallback, 32 px PNG favicon, 180 px Apple touch icon, 192/512 px app icons, a full-bleed 512 px maskable icon, and a **1200 × 630 PNG social card**. The card uses system sans-serif fonts during rasterization; the committed PNG fixes its appearance for deployment. Regular builds copy these files without requiring regeneration.
+
+[site.webmanifest](public/site.webmanifest) uses relative identity, launch, scope and icon URLs, preserving subpath hosting. It supplies browser/home-screen branding, not offline support; there is no service worker. Search and social metadata is already in the initial HTML. Preview cards become externally available after publishing the assets at the canonical URL; social platforms may cache earlier previews.
+
 ## Explore
 
 - Window azimuth: 0° north, 90° east, 180° south, 270° west; measured **outward** from the glass.

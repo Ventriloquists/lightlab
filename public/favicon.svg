@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Daylight Lab</title>
+  <desc>A sunlit window in a deep sage square.</desc>
+  <rect width="64" height="64" rx="14" fill="#293d35"/>
+  <path d="M20 43h24l8 10H12z" fill="#e9c777" opacity=".8"/>
+  <rect x="18" y="14" width="28" height="30" rx="2" fill="#526b59" stroke="#f5f4ee" stroke-width="3"/>
+  <circle cx="39" cy="23" r="6" fill="#f3d48a"/>
+  <path d="M32 15v28M19 30h26" fill="none" stroke="#f5f4ee" stroke-width="3"/>
+</svg>

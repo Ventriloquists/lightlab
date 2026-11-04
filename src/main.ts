@@ -39,7 +39,7 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <h1>Follow the light.</h1>
       <p class="intro">One room. One window front.<br>A different feeling in every direction.</p>
 
-      <section class="control-section location-section">
+      <section class="control-section location-section" id="location-section">
         <div class="section-title"><span class="section-number">01</span><h2>Location</h2><span class="tiny-tag">EARTH</span></div>
         <label class="sr-only" for="place">Place on earth</label>
         <select id="place">${cities.map((city, i) => `<option value="${i}">${city.name}</option>`).join('')}<option value="custom">Custom coordinates</option></select>
@@ -115,8 +115,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <div class="data-source"><span class="status-dot" id="source-dot"></span><div><strong id="source-title">Loading historical weather</strong><span>ERA5 via Open-Meteo · not live weather</span></div></div>
     </aside>
 
-    <div class="workspace">
-      <section class="scene-card" aria-label="Interactive room visualizer">
+    <div class="workspace" id="workspace">
+      <section class="scene-card" id="scene-card" aria-label="Interactive room visualizer">
         <div class="scene-toolbar"><div class="scene-title"><span class="live-dot"></span> THE ROOM <span class="toolbar-divider">/</span><span id="room-dimensions">6 × 6 × 3 m</span></div><div class="view-tabs" role="group" aria-label="Visualization mode"><button class="selected" id="daylight-view" aria-pressed="true">Light view</button><button id="lux-view" aria-pressed="false">Lux map</button></div></div>
         <div class="adaptation-controls">
           <label class="adaptation-toggle"><input id="eye-adaptation" type="checkbox" disabled> Eye adaptation <span>APPROXIMATION</span></label>
@@ -201,6 +201,17 @@ const compassName = (degrees: number) => ['North', 'North-east', 'East', 'South-
 const clock = () => `${String(Math.floor(settings.hour)).padStart(2, '0')}:${String(Math.round(settings.hour % 1 * 60)).padStart(2, '0')}`;
 const luminanceLabel = (value: number) => value <= 0.00010001 ? '≤0.0001 cd/m²'
   : `${value.toLocaleString('en-GB', { maximumSignificantDigits: 3 })} cd/m²`;
+
+const mobileLayout = window.matchMedia('(max-width: 800px)');
+function placeScene() {
+  if (mobileLayout.matches) {
+    element('location-section').before(element('scene-card'));
+  } else {
+    element('workspace').prepend(element('scene-card'));
+  }
+}
+mobileLayout.addEventListener('change', placeScene);
+placeScene();
 
 function showAdaptation(reading: AdaptationReading) {
   input('eye-adaptation').checked = reading.enabled;
