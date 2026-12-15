@@ -18,10 +18,10 @@ const cities = [
 
 const settings: Settings = {
   latitude: 51.9225, longitude: 4.47917, timezone: 'Europe/Amsterdam',
-  date: '2025-06-21', hour: 14, orientation: 180, size: 6, height: 3,
+  date: '2025-06-21', hour: 14, orientation: 180, leftWindow: false, rightWindow: false, backWindow: false, size: 6, height: 3,
   transmittance: 0.65, wallReflectance: 0.7, floorReflectance: 0.25,
   ceilingReflectance: 0.8, groundReflectance: 0.2, obstruction: 0,
-  monitorNits: 160, tvNits: 200,
+  monitorNits: 400, tvNits: 600,
 };
 
 const sunIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>`;
@@ -70,6 +70,11 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
         <div class="cardinal-buttons" role="group" aria-label="Preset window orientations">
           ${['North', 'East', 'South', 'West', 'North'].map((name, i) => `<button data-orientation="${i * 90}" aria-label="${name}, ${i * 90} degrees">${name[0]}</button>`).join('')}
         </div>
+        <fieldset class="window-toggles">
+          <legend>Additional windows</legend>
+          ${[['leftWindow', 'Left'], ['rightWindow', 'Right'], ['backWindow', 'Back']].map(([id, label]) =>
+            `<input class="window-toggle" id="${id}" type="checkbox"><label for="${id}">${label}</label>`).join('')}
+        </fieldset>
       </section>
 
       <section class="control-section">
@@ -85,8 +90,8 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
       <section class="control-section screen-controls">
         <div class="section-title"><span class="section-number">04</span><h2>Desk & screens</h2><span class="tiny-tag">LIGHT SOURCES</span></div>
         ${[
-          ['monitorNits', '27-inch desk monitor', 160, 'monitor-lux'],
-          ['tvNits', '65-inch wall TV', 200, 'tv-lux'],
+          ['monitorNits', '27-inch desk monitor', 400, 'monitor-lux'],
+          ['tvNits', '65-inch wall TV', 600, 'tv-lux'],
         ].map(([id, label, value, reading]) => `<div class="material-control">
           <div class="label-row"><label for="${id}">${label}</label><output id="${id}-value" for="${id}">${value} nits</output></div>
           <input id="${id}" type="range" min="0" max="1000" step="1" value="${value}" aria-describedby="screen-brightness-note">
@@ -453,6 +458,9 @@ function updateOrientation() {
   scheduleSimulation();
 }
 input('orientation').addEventListener('input', updateOrientation);
+for (const key of ['leftWindow', 'rightWindow', 'backWindow'] as const) {
+  input(key).addEventListener('change', () => { settings[key] = input(key).checked; scheduleSimulation(); });
+}
 document.querySelectorAll<HTMLButtonElement>('[data-orientation], [data-compare]').forEach(button => {
   button.addEventListener('click', () => {
     input('orientation').value = (button.dataset.orientation ?? button.dataset.compare)!;

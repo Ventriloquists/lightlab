@@ -41,6 +41,7 @@ uniform float uBoxReflectance[${BOX_COUNT}];
 uniform vec4 uDisplays[2];
 uniform vec2 uDisplaySize[2];
 uniform vec2 uNits;
+uniform vec3 uWindows;
 const float PI = 3.14159265359;
 const float FRAME = ${FRAME.toFixed(5)};
 const float MULLION = ${MULLION.toFixed(5)};
@@ -82,12 +83,22 @@ float glassCoverage(vec2 p) {
   return smoothstep(-width * 0.5, width * 0.5, edge);
 }
 
+// The front wall (z-) is always glazed; uWindows toggles left (x-), right (x+) and back (z+).
+float windowOn(bool zWall, vec3 ray) {
+  return zWall ? (ray.z < 0.0 ? 1.0 : uWindows.z) : (ray.x < 0.0 ? uWindows.x : uWindows.y);
+}
+
 float directLux(vec3 point, vec3 normal) {
-  if (uSun.z >= -0.00001 || uSun.y <= 0.0 || uSun.y < uObstruction) return 0.0;
-  float t = (-uSize * 0.5 - point.z) / uSun.z;
-  vec3 hit = point + uSun * t;
-  if (t <= 0.0 || blocked(point + normal * 0.0001, hit)) return 0.0;
-  return uDni * max(0.0, dot(normal, uSun)) * glazing(-uSun.z) * glassCoverage(hit.xy);
+  if (uSun.y <= 0.0 || uSun.y < uObstruction) return 0.0;
+  vec3 sun = safeDirection(uSun);
+  float tx = ((sun.x > 0.0 ? 0.5 : -0.5) * uSize - point.x) / sun.x;
+  float tz = ((sun.z > 0.0 ? 0.5 : -0.5) * uSize - point.z) / sun.z;
+  bool zWall = tz <= tx;
+  float t = min(tx, tz);
+  vec3 hit = point + sun * t;
+  if (t <= 0.0 || windowOn(zWall, sun) < 0.5 || blocked(point + normal * 0.0001, hit)) return 0.0;
+  return uDni * max(0.0, dot(normal, uSun)) * glazing(zWall ? abs(sun.z) : abs(sun.x))
+    * glassCoverage(zWall ? hit.xy : hit.zy);
 }
 
 float skyLuminance(vec3 direction) {
@@ -197,9 +208,11 @@ void main() {
   }
   vec3 color;
   float luminance;
-  if (distances.z <= distances.x && distances.z <= distances.y && ray.z < 0.0) {
-    float coverage = glassCoverage(point.xy);
-    float exterior = skyLuminance(ray) * glazing(-ray.z);
+  bool wallHit = distances.y > distances.x || distances.y > distances.z;
+  bool zWall = distances.z <= distances.x;
+  if (wallHit && windowOn(zWall, ray) > 0.5) {
+    float coverage = glassCoverage(zWall ? point.xy : point.zy);
+    float exterior = skyLuminance(ray) * glazing(zWall ? abs(ray.z) : abs(ray.x));
     float blue = clamp(uDni / 70000.0, 0.0, 1.0);
     vec3 skyColor = ray.y > 0.0 ? mix(vec3(1.0), vec3(0.68, 0.84, 1.12), blue) : vec3(0.76, 0.81, 0.76);
     vec3 light = texture2D(uAtlas, vec2(1.5 / uSurfaceCount, 0.5)).rgb;
@@ -297,6 +310,7 @@ export class RoomRenderer {
         uDisplays: { value: [new THREE.Vector4(), new THREE.Vector4()] },
         uDisplaySize: { value: [new THREE.Vector2(), new THREE.Vector2()] },
         uNits: { value: new THREE.Vector2() },
+        uWindows: { value: new THREE.Vector3() },
       },
     });
     const fullscreen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
@@ -379,6 +393,7 @@ export class RoomRenderer {
       u.uDisplaySize.value[i].set(display.width, display.height);
     });
     u.uNits.value.set(settings.monitorNits, settings.tvNits);
+    u.uWindows.value.set(Number(settings.leftWindow), Number(settings.rightWindow), Number(settings.backWindow));
     u.uSun.value.fromArray(result.sky.sun);
     u.uPerez.value.fromArray(result.sky.coefficients);
     u.uPerezE.value = result.sky.coefficients[4];

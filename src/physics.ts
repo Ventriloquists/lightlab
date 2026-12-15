@@ -21,6 +21,26 @@ export interface Patch {
 interface Aperture {
   position: Vec3;
   area: number;
+  inward: Vec3;
+  wall: number;
+}
+
+type WindowSettings = Pick<Settings, 'size' | 'height' | 'leftWindow' | 'rightWindow' | 'backWindow'>;
+
+// Glazable walls: 0 front (always glazed, z = -size/2), 1 left (x-), 2 right (x+), 3 back (z+).
+const WALLS: { axis: 0 | 2; side: -1 | 1 }[] = [
+  { axis: 2, side: -1 }, { axis: 0, side: -1 }, { axis: 0, side: 1 }, { axis: 2, side: 1 },
+];
+// Room surfaces 2, 3 and 4 are the left, right and back walls.
+const WALL_FACES = [-1, 2, 3, 4];
+
+export function windowEnabled(wall: number, settings: Pick<Settings, 'leftWindow' | 'rightWindow' | 'backWindow'>): boolean {
+  return wall === 0 || [settings.leftWindow, settings.rightWindow, settings.backWindow][wall - 1];
+}
+
+function wallPoint(wall: number, along: number, y: number, size: number): Vec3 {
+  const { axis, side } = WALLS[wall];
+  return axis === 2 ? [along, y, side * size / 2] : [side * size / 2, y, along];
 }
 
 interface Surface {
@@ -38,6 +58,7 @@ export interface Geometry {
   patches: Patch[];
   factors: Float32Array;
   aperture: Aperture[];
+  glazed: Float64Array;
   size: number;
   height: number;
   resolution: number;
@@ -58,11 +79,21 @@ export function isGlazing(x: number, y: number, size: number, height: number): b
     && Math.abs(x - size / 6) > MULLION && Math.abs(x + size / 6) > MULLION;
 }
 
-export function seesWindow(point: Vec3, direction: Vec3, settings: Pick<Settings, 'size' | 'height'>): boolean {
-  if (direction[2] >= -1e-8) return false;
-  const distance = (-settings.size / 2 - point[2]) / direction[2];
-  return distance > 0 && isGlazing(point[0] + distance * direction[0],
-    point[1] + distance * direction[1], settings.size, settings.height);
+export function windowHit(point: Vec3, direction: Vec3, settings: WindowSettings): { hit: Vec3; cosine: number } | undefined {
+  for (let wall = 0; wall < WALLS.length; wall++) {
+    if (!windowEnabled(wall, settings)) continue;
+    const { axis, side } = WALLS[wall];
+    if (direction[axis] * side <= 1e-8) continue;
+    const distance = (side * settings.size / 2 - point[axis]) / direction[axis];
+    if (distance <= 0) continue;
+    const hit: Vec3 = [point[0] + distance * direction[0], point[1] + distance * direction[1], point[2] + distance * direction[2]];
+    if (isGlazing(hit[2 - axis], hit[1], settings.size, settings.height)) return { hit, cosine: Math.abs(direction[axis]) };
+  }
+  return undefined;
+}
+
+export function seesWindow(point: Vec3, direction: Vec3, settings: WindowSettings): boolean {
+  return windowHit(point, direction, settings) !== undefined;
 }
 
 function formFactor(point: Vec3, normal: Vec3, patch: Patch): number {
@@ -142,42 +173,63 @@ export function buildGeometry(size: number, height: number, resolution = PATCH_R
   // A single correction preserves area reciprocity while preventing numerical energy gain.
   if (maximumSum > 1) for (let i = 0; i < factors.length; i++) factors[i] /= maximumSum;
   const aperture: Aperture[] = [];
-  for (let pane = 0; pane < 3; pane++) {
-    const left = -size / 2 + pane * size / 3 + (pane === 0 ? FRAME : MULLION);
-    const right = -size / 2 + (pane + 1) * size / 3 - (pane === 2 ? FRAME : MULLION);
-    for (let y = 0; y < 16; y++) {
-      for (let x = 0; x < 8; x++) {
-        aperture.push({
-          position: [left + (x + 0.5) / 8 * (right - left), FRAME + (y + 0.5) / 16 * (height - 2 * FRAME), -size / 2],
-          area: (right - left) * (height - 2 * FRAME) / 128,
-        });
+  for (let wall = 0; wall < WALLS.length; wall++) {
+    const { axis, side } = WALLS[wall];
+    const inward: Vec3 = [0, 0, 0];
+    inward[axis] = -side;
+    for (let pane = 0; pane < 3; pane++) {
+      const left = -size / 2 + pane * size / 3 + (pane === 0 ? FRAME : MULLION);
+      const right = -size / 2 + (pane + 1) * size / 3 - (pane === 2 ? FRAME : MULLION);
+      for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 8; x++) {
+          aperture.push({
+            position: wallPoint(wall, left + (x + 0.5) / 8 * (right - left), FRAME + (y + 0.5) / 16 * (height - 2 * FRAME), size),
+            area: (right - left) * (height - 2 * FRAME) / 128, inward, wall,
+          });
+        }
       }
     }
   }
+  const glazed = Float64Array.from(patches, patch => {
+    const wall = WALL_FACES.indexOf(patch.face);
+    if (wall < 0) return 0;
+    const surface = surfaces[patch.face];
+    const samples = 8;
+    let count = 0;
+    for (let y = 0; y < samples; y++) {
+      for (let x = 0; x < samples; x++) {
+        const point = pointOnSurface(surface, (patch.u + (x + 0.5) / samples) / surface.resolution,
+          (patch.v + (y + 0.5) / samples) / surface.resolution);
+        if (isGlazing(point[2 - WALLS[wall].axis], point[1], size, height)) count++;
+      }
+    }
+    return count / samples ** 2;
+  });
   const screenUnit = displays.map(display => Float64Array.from(patches,
     patch => displayIlluminance(patch.position, patch.normal, display, boxes)));
-  return { patches, factors, aperture, size, height, resolution, surfaces, boxes, displays, screenUnit };
+  return { patches, factors, aperture, glazed, size, height, resolution, surfaces, boxes, displays, screenUnit };
 }
 
 export function directIlluminance(point: Vec3, normal: Vec3, sky: Sky, settings: Settings, boxes: readonly Box[] = []): number {
-  if (sky.altitude <= 0 || sky.altitude < settings.obstruction || !seesWindow(point, sky.sun, settings)) return 0;
-  const distance = (-settings.size / 2 - point[2]) / sky.sun[2];
-  const hit: Vec3 = [point[0] + distance * sky.sun[0], point[1] + distance * sky.sun[1], -settings.size / 2];
-  if (segmentBlocked(point, hit, boxes)) return 0;
-  return sky.directNormal * Math.max(0, dot(normal, sky.sun)) * glassTransmission(-sky.sun[2], settings.transmittance);
+  if (sky.altitude <= 0 || sky.altitude < settings.obstruction) return 0;
+  const window = windowHit(point, sky.sun, settings);
+  if (!window || segmentBlocked(point, window.hit, boxes)) return 0;
+  return sky.directNormal * Math.max(0, dot(normal, sky.sun)) * glassTransmission(window.cosine, settings.transmittance);
 }
 
 export function diffuseIlluminance(point: Vec3, normal: Vec3, sky: Sky, settings: Settings, geometry: Geometry): number {
   let illuminance = 0;
   for (const cell of geometry.aperture) {
+    if (!windowEnabled(cell.wall, settings)) continue;
     const delta: Vec3 = [cell.position[0] - point[0], cell.position[1] - point[1], cell.position[2] - point[2]];
     const r2 = dot(delta, delta);
     const distance = Math.sqrt(r2);
     const direction: Vec3 = [delta[0] / distance, delta[1] / distance, delta[2] / distance];
     const cosine = Math.max(0, dot(normal, direction));
-    if (cosine === 0 || segmentBlocked(point, cell.position, geometry.boxes)) continue;
-    illuminance += skyLuminance(direction, sky, settings.obstruction) * cosine * (-direction[2]) * cell.area / r2
-      * glassTransmission(-direction[2], settings.transmittance);
+    const glass = -dot(cell.inward, direction);
+    if (cosine === 0 || glass <= 0 || segmentBlocked(point, cell.position, geometry.boxes)) continue;
+    illuminance += skyLuminance(direction, sky, settings.obstruction) * cosine * glass * cell.area / r2
+      * glassTransmission(glass, settings.transmittance);
   }
   return illuminance;
 }
@@ -189,7 +241,9 @@ function reflectance(face: number, settings: Settings): number {
 export function solveRadiosity(external: Float64Array, geometry: Geometry, settings: Settings): Float64Array {
   const { patches, factors } = geometry;
   const count = patches.length;
-  const reflectances = patches.map(p => geometry.surfaces[p.face].reflectance ?? reflectance(p.face, settings));
+  // Glazed wall area transmits light out of the room instead of reflecting it.
+  const reflectances = patches.map((p, i) => (geometry.surfaces[p.face].reflectance ?? reflectance(p.face, settings))
+    * (geometry.glazed[i] > 0 && windowEnabled(WALL_FACES.indexOf(p.face), settings) ? 1 - geometry.glazed[i] : 1));
   let previous = new Float64Array(count);
   let next = new Float64Array(count);
   for (let iteration = 0; iteration < 120; iteration++) {
@@ -329,7 +383,8 @@ export function simulate(settings: Settings, weather: WeatherSample, timestamp: 
     cachedScreens = undefined;
   }
   const geometry = cachedGeometry;
-  const screenKey = `${settings.floorReflectance},${settings.wallReflectance},${settings.ceilingReflectance}`;
+  const screenKey = `${settings.floorReflectance},${settings.wallReflectance},${settings.ceilingReflectance},`
+    + `${settings.leftWindow},${settings.rightWindow},${settings.backWindow}`;
   if (!cachedScreens || cachedScreens.key !== screenKey) cachedScreens = { key: screenKey, solutions: solveScreens(geometry, settings) };
   const screens = cachedScreens.solutions;
   const [monitor, tv] = screenContributions([0, 0.8, 0], settings, geometry, screens);

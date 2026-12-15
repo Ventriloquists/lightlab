@@ -9,7 +9,7 @@ import type { Settings, Sky, Vec3 } from './types';
 
 const settings: Settings = {
   latitude: 51.9225, longitude: 4.47917, timezone: 'Europe/Amsterdam',
-  date: '2025-06-21', hour: 14, orientation: 180, size: 6, height: 3,
+  date: '2025-06-21', hour: 14, orientation: 180, leftWindow: false, rightWindow: false, backWindow: false, size: 6, height: 3,
   transmittance: 0.65, wallReflectance: 0.7, floorReflectance: 0.25,
   ceilingReflectance: 0.8, groundReflectance: 0.2, obstruction: 0,
   monitorNits: 0, tvNits: 0,
@@ -126,6 +126,25 @@ describe('room transport and energy', () => {
     expect(isGlazing(1, 1, 6, 3)).toBe(false);
     expect(isGlazing(0, 1, 6, 3)).toBe(true);
     expect(isGlazing(0, 0.01, 6, 3)).toBe(false);
+  });
+  it('admits sun and sky through enabled side and back windows only', () => {
+    const sky: Sky = { ...uniformSky, sun: [-Math.sqrt(3) / 2, 0.5, 0], altitude: 30, directNormal: 50000 };
+    expect(directIlluminance([0, 0.8, 0], [0, 1, 0], sky, settings)).toBe(0);
+    expect(directIlluminance([0, 0.8, 0], [0, 1, 0], sky, { ...settings, rightWindow: true })).toBe(0);
+    expect(directIlluminance([0, 0.8, 0], [0, 1, 0], sky, { ...settings, leftWindow: true }))
+      .toBeCloseTo(50000 * 0.5 * glassTransmission(Math.sqrt(3) / 2, 0.65), 6);
+    const point: Vec3 = [0, 0.8, 0];
+    const front = diffuseIlluminance(point, [0, 1, 0], uniformSky, settings, geometry);
+    const all = diffuseIlluminance(point, [0, 1, 0], uniformSky,
+      { ...settings, leftWindow: true, rightWindow: true, backWindow: true }, geometry);
+    expect(all).toBeCloseTo(front * 4, 6);
+    const black = { ...settings, wallReflectance: 0.7, floorReflectance: 0, ceilingReflectance: 0 };
+    const external = new Float64Array(geometry.patches.length).fill(1);
+    const closed = solveRadiosity(external, geometry, black);
+    const open = solveRadiosity(external, geometry, { ...black, backWindow: true });
+    const backPatch = geometry.patches.findIndex(patch => patch.face === 4 && patch.u === 5 && patch.v === 5);
+    expect(open[backPatch]).toBe(0);
+    expect(closed[backPatch]).toBeGreaterThan(0);
   });
   it('agrees with an independent angular integral of an isotropic sky within 2%', () => {
     const point: Vec3 = [0, 0.8, 0];

@@ -42,6 +42,7 @@ The generator uses the development-only `sharp` dependency to produce an SVG fav
 ## Explore
 
 - Window azimuth is measured clockwise **outward** from the glass. The slider follows one full turn: 0° north, 90° east, 180° south, 270° west, and 360° back to north. Both north endpoints simulate the same room.
+- Optional **left, right and back** window walls (as seen from the room facing the main window), each glazed floor-to-ceiling like the main window. The back window sits behind the TV, which shades part of it. Glazed wall area transmits light out of the room instead of reflecting it.
 - Local time, historical calendar date and day of year, including leap years.
 - Rotterdam by default; city presets or any latitude/longitude with an explicit IANA time zone.
 - Square-room dimensions, glazing visible transmittance, wall/floor/ceiling reflectance, ground albedo and a uniform skyline obstruction angle.
@@ -56,7 +57,7 @@ The room is modeled above local clutter with a distant horizon. Absolute floor e
 
 The 1.6 × 0.76 m desk has a 0.75 m high top and stands 0.37 m from the window. The monitor faces into the room, with its back toward the glass. Its 0.6 × 0.3375 m emitting area is approximately 27 inches diagonal. The wall-mounted TV's 1.44 × 0.81 m area is approximately 65 inches, centered 1.4 m above the floor on the opposite wall. Furniture keeps its real dimensions when the room size changes and stays clear of the center camera throughout the allowed room-size range.
 
-**Nits are luminance, not lux:** 1 nit = 1 cd/m². Sliders run from 0 (off) through low output and typical SDR settings (roughly 100–300 nits), up to a 1,000-nit HDR peak reference. Defaults are 160 nits for the monitor and 200 for the TV.
+**Nits are luminance, not lux:** 1 nit = 1 cd/m². Sliders run from 0 (off) through low output and typical SDR settings (roughly 100–300 nits), up to a 1,000-nit HDR peak reference. Defaults are 400 nits for the monitor and 600 for the TV.
 
 Each screen is an idealized **uniform white Lambertian area source**, not a texture with arbitrary emission. At a receiver:
 
@@ -117,7 +118,7 @@ Weather timestamps are UTC Unix time. `Intl` converts the selected local civil t
    `E_diffuse,h = integral_sky L(direction) cos(zenith) dOmega`
 
 4. **Ground:** An infinite Lambertian ground has `L_ground = albedo × E_global,h / pi`. Global illuminance is derived consistently from direct and diffuse lux, rather than converting GHI with an unrelated efficacy.
-5. **Window:** 384 aperture samples integrate `L × cos(receiver) × cos(window) × dA / distance²`, multiplied by angle-dependent transmission. Three glazed panels have a 45 mm perimeter and 40 mm internal mullions. A normalized two-pane Schlick/Fresnel approximation preserves the selected normal-incidence visible transmittance and attenuates grazing light. It is not a product-specific glazing BSDF.
+5. **Window:** 384 aperture samples per glazed wall integrate `L × cos(receiver) × cos(window) × dA / distance²`, multiplied by angle-dependent transmission. Three glazed panels have a 45 mm perimeter and 40 mm internal mullions. A normalized two-pane Schlick/Fresnel approximation preserves the selected normal-incidence visible transmittance and attenuates grazing light. It is not a product-specific glazing BSDF.
 6. **Direct sun:** Analytical ray/window intersection and cosine projection. Frames, mullions and furniture block the beam. The renderer evaluates this per pixel; radiosity patches use nine direct samples per patch. Both sky and interreflection paths also test furniture visibility.
 7. **Interreflection:** 782 Lambertian patches (500 room + 282 furniture) exchange diffuse flux with a cached, visibility-tested geometric form-factor matrix. A common scaling, if needed, keeps each form-factor row sum at most one while preserving area reciprocity. Iteration solves `J_i = rho_i × (E_external,i + sum_j F_ij × J_j)` to relative tolerance `1e-6`, with an explicit failure if convergence is not reached. Daylight and the two screen sources are solved separately so their contributions remain identifiable. The glazing boundary absorbs exiting light; inward glass reflections are not modeled.
 8. **Readings:** The center sensor is at `(0, 0.8, 0)`, distinct from the default camera at `(0, height/2, 0)` and the optional seated eye positions. A 15 × 15 midpoint workplane grid covers the floor area inset 0.3 m from each wall, excluding points inside furniture. The actual sample count is displayed. Average, min/max and direct-sun coverage refer to these sample points, not a continuous spatial integral.

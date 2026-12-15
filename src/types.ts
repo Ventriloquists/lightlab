@@ -7,6 +7,9 @@ export interface Settings {
   date: string;
   hour: number;
   orientation: number;
+  leftWindow: boolean;
+  rightWindow: boolean;
+  backWindow: boolean;
   size: number;
   height: number;
   transmittance: number;
