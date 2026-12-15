@@ -54,7 +54,7 @@ label,.field-label{font-size:10px;color:#737e6c}
 .compass-w{left:0;top:50%;transform:translateY(-50%)}
 .compass-ring{position:absolute;inset:17px;border:1px solid #d8ddce;border-radius:50%;background:repeating-conic-gradient(from 0deg,#c8d1bd 0deg 1deg,transparent 1deg 30deg);mask:radial-gradient(transparent 62%,#000 63%)}
 .compass-cross{position:absolute;inset:20px;border-radius:50%;background:linear-gradient(90deg,transparent calc(50% - .5px),#dfe3d7 calc(50% - .5px),#dfe3d7 calc(50% + .5px),transparent calc(50% + .5px)),linear-gradient(transparent calc(50% - .5px),#dfe3d7 calc(50% - .5px),#dfe3d7 calc(50% + .5px),transparent calc(50% + .5px))}
-.compass-needle{position:absolute;inset:23px;transform:rotate(180deg);transition:transform .15s}
+.compass-needle{position:absolute;inset:23px;transform:rotate(180deg)}
 .compass-needle:before{content:"";position:absolute;left:calc(50% - 6px);top:1px;width:12px;height:34px;background:#5b7551;clip-path:polygon(50% 0,100% 100%,50% 80%,0 100%)}
 .compass-needle:after{content:"";position:absolute;left:calc(50% - 6px);bottom:1px;width:12px;height:34px;background:#dce4ce;clip-path:polygon(50% 100%,100% 0,50% 20%,0 0)}
 .compass-center{position:absolute;width:5px;height:5px;background:#526c4b;border:1px solid #f5f4ee;border-radius:50%;left:calc(50% - 2.5px);top:calc(50% - 2.5px)}
@@ -65,7 +65,8 @@ label,.field-label{font-size:10px;color:#737e6c}
 input[type=range]{appearance:none;display:block;width:100%;height:4px;margin:13px 0;background:linear-gradient(to right,#6c855c 0 var(--fill),#dfe3d5 var(--fill) 100%);border-radius:8px;cursor:pointer;accent-color:#5f7c50}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border-radius:50%;background:#5b7850;box-shadow:0 0 0 3px #f5f4ee;border:0}
 input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#5b7850;border:3px solid #f5f4ee}
-.cardinal-buttons{display:flex;justify-content:space-between;margin-top:15px}
+#orientation::-moz-range-thumb{box-sizing:border-box;border:0;box-shadow:0 0 0 3px #f5f4ee}
+.cardinal-buttons{display:grid;grid-template-columns:repeat(5,0);justify-content:space-between;justify-items:center;margin:15px 6px 0}
 .cardinal-buttons button{padding:5px 6px;font-size:8px;letter-spacing:.7px;border:0;background:transparent;color:#9a9f91;border-radius:3px}
 .cardinal-buttons .active{color:#526a46;background:#e6eadb}
 .label-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}

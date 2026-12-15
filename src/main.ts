@@ -2,7 +2,7 @@ import './style.css';
 import { RoomRenderer } from './renderer';
 import { eyeView } from './adaptation';
 import type { AdaptationReading } from './adaptation';
-import { dateFromDay, dayOfYear, localTimestamp } from './solar';
+import { dateFromDay, dayOfYear, localTimestamp, wrap } from './solar';
 import { interpolateWeather, loadWeather } from './weather';
 import type { WeatherData } from './weather';
 import type { Settings, Simulation, SimulationRequest, SimulationResponse, WeatherSample } from './types';
@@ -66,8 +66,10 @@ document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
           <div class="orientation-value"><div><output id="orientation-value" for="orientation">180</output><span>°</span></div><span id="orientation-name">South-facing</span><small>Outward from the glass</small></div>
         </div>
         <label class="sr-only" for="orientation">Window orientation in degrees clockwise from north</label>
-        <input id="orientation" type="range" min="0" max="359" step="1" value="180">
-        <div class="cardinal-buttons" aria-label="Preset window orientations"><button data-orientation="0">NORTH</button><button data-orientation="90">EAST</button><button class="active" data-orientation="180">SOUTH</button><button data-orientation="270">WEST</button></div>
+        <input id="orientation" type="range" min="0" max="360" step="1" value="180">
+        <div class="cardinal-buttons" role="group" aria-label="Preset window orientations">
+          ${['North', 'East', 'South', 'West', 'North'].map((name, i) => `<button data-orientation="${i * 90}" aria-label="${name}, ${i * 90} degrees">${name[0]}</button>`).join('')}
+        </div>
       </section>
 
       <section class="control-section">
@@ -257,10 +259,13 @@ let weatherController: AbortController | undefined;
 const submitted = new Map<number, { settings: Settings; weather: WeatherSample }>();
 
 function updateLabels() {
-  text('orientation-value', String(settings.orientation));
-  text('orientation-name', `${compassName(settings.orientation)}-facing`);
-  element('compass-needle').style.transform = `rotate(${settings.orientation}deg)`;
-  text('scene-orientation', `${compassName(settings.orientation).toUpperCase()}-FACING · ${settings.orientation}°`);
+  const bearing = input('orientation').valueAsNumber;
+  const facing = `${compassName(bearing)}-facing`;
+  text('orientation-value', String(bearing));
+  text('orientation-name', facing);
+  input('orientation').setAttribute('aria-valuetext', `${bearing}°, ${facing}`);
+  element('compass-needle').style.transform = `rotate(${bearing}deg)`;
+  text('scene-orientation', `${facing.toUpperCase()} · ${bearing}°`);
   text('time-value', clock());
   text('scene-time', `${new Date(`${settings.date}T12:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).toUpperCase()} / ${clock()}`);
   const year = Number(settings.date.slice(0, 4));
@@ -272,7 +277,8 @@ function updateLabels() {
   text('room-dimensions', `${settings.size} × ${settings.size} × ${settings.height} m`);
   element<HTMLSelectElement>('eye-position').options[1].textContent = `TV · ${eyeView('tv', settings.size).distance.toFixed(2)} m`;
   document.querySelectorAll<HTMLButtonElement>('[data-orientation], [data-compare]').forEach(button => {
-    const active = Number(button.dataset.orientation ?? button.dataset.compare) === settings.orientation;
+    const active = button.dataset.orientation !== undefined
+      ? Number(button.dataset.orientation) === bearing : Number(button.dataset.compare) === settings.orientation;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   });
@@ -442,15 +448,15 @@ function refreshWeather(delay = 0) {
   }, delay);
 }
 
-input('orientation').addEventListener('input', () => {
-  settings.orientation = Number(input('orientation').value);
+function updateOrientation() {
+  settings.orientation = wrap(input('orientation').valueAsNumber);
   scheduleSimulation();
-});
+}
+input('orientation').addEventListener('input', updateOrientation);
 document.querySelectorAll<HTMLButtonElement>('[data-orientation], [data-compare]').forEach(button => {
   button.addEventListener('click', () => {
-    settings.orientation = Number(button.dataset.orientation ?? button.dataset.compare);
-    input('orientation').value = String(settings.orientation);
-    scheduleSimulation();
+    input('orientation').value = (button.dataset.orientation ?? button.dataset.compare)!;
+    updateOrientation();
   });
 });
 input('time').addEventListener('input', () => { settings.hour = Number(input('time').value); scheduleSimulation(); });

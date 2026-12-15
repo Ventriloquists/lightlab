@@ -41,7 +41,7 @@ The generator uses the development-only `sharp` dependency to produce an SVG fav
 
 ## Explore
 
-- Window azimuth: 0° north, 90° east, 180° south, 270° west; measured **outward** from the glass.
+- Window azimuth is measured clockwise **outward** from the glass. The slider follows one full turn: 0° north, 90° east, 180° south, 270° west, and 360° back to north. Both north endpoints simulate the same room.
 - Local time, historical calendar date and day of year, including leap years.
 - Rotterdam by default; city presets or any latitude/longitude with an explicit IANA time zone.
 - Square-room dimensions, glazing visible transmittance, wall/floor/ceiling reflectance, ground albedo and a uniform skyline obstruction angle.

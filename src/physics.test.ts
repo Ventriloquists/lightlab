@@ -48,10 +48,14 @@ describe('solar geometry and civil time', () => {
     expect(dateFromDay(2024, 60)).toBe('2024-02-29');
     expect(dateFromDay(2025, 172)).toBe('2025-06-21');
   });
-  it('maps outward facade azimuth into the local camera coordinate system', () => {
-    expect(sunDirection({ altitude: 0, azimuth: 180 }, 180)[2]).toBeCloseTo(-1);
-    expect(sunDirection({ altitude: 0, azimuth: 270 }, 180)[0]).toBeCloseTo(1);
-    expect(sunDirection({ altitude: 0, azimuth: 0 }, 180)[2]).toBeCloseTo(1);
+  it.each([
+    [0, 1, 0], [45, Math.SQRT1_2, -Math.SQRT1_2], [90, 0, -1],
+    [180, -1, 0], [270, 0, 1], [360, 1, 0],
+  ])('places an eastern sun correctly in the room at window bearing %i°', (bearing, right, depth) => {
+    const [x, y, z] = sunDirection({ altitude: 0, azimuth: 90 }, bearing);
+    expect(x).toBeCloseTo(right);
+    expect(y).toBeCloseTo(0);
+    expect(z).toBeCloseTo(depth);
   });
 });
 
